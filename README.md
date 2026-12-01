@@ -237,7 +237,9 @@ Delete the file to get a fresh copy on the next start.
 | `headlights_mode` | `press` (default), `hold` | Headlights switch at each press, or only once the button is held a quarter of a second |
 
 Horn, Drift Mode and Quick Chat are also rows at the end of Options > Controls > Customize: Cross then a button binds
-them, Left and Right switch Hold and Press (Headlights too), Square sets Horn or Drift Mode off.
+them, Left and Right switch Hold and Press (Quick Chat: Toggle and Hold), Square sets Horn or Drift Mode off.
+The game's own rows get the same switch (all but steering, Accelerate and Brake): Hold makes the action happen only
+once its button is held a quarter of a second, so a tap does nothing (`hold_binds`, `quick_chat_mode`).
 | `crash_report` | `on` (default), `off` | Write a crash report when the game crashes (see [Crash reports](#crash-reports)) |
 | `stall_seconds` | `8` (default), seconds | How long without a frame before a freeze report is written |
 

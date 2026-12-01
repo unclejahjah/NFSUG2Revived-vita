@@ -231,6 +231,8 @@ private:
     bool        m_chatUsed;         // a phrase was picked during this press
     uint32_t    m_chatSwallow;      // phrase buttons pressed with it, kept from the game until released
     bool        m_chatOpen;         // quick chat's menu is open (a press of its button opens it, the next closes it)
+    uint64_t    m_chatPulseEndUs;   // quick_chat_mode=hold: a short tap of the chat button reaches the game until then
+    uint64_t    m_actHeldUs[InputCount];    // hold_binds: since when each held-only input has been down (0 up)
     float       m_steer;            // steering=digital: the left stick's ramped X position
     uint64_t    m_steerUs;          // time of the last ramp step
     // horn_button and drift_button on a D-pad direction: held past HoldUs it is ours (the horn sounds, drift
@@ -273,6 +275,9 @@ void quickChatSlots(Input slots[7]);
 uint64_t quickChatHeldSince();
 // Closes quick chat's menu (roam_vita.cpp: the keyboard opens for a message).
 void closeQuickChat();
+// Customize's Hold on the game's own actions (hold_binds): these inputs reach the game, while driving, only once held
+// a quarter of a second (a tap does nothing); controlslink.cpp works them out from the binds.
+void setHoldInputs(uint32_t inputs);
 // The game read the pad (Gamepad::getState): a held button's tap is kept until the game has seen it.
 void notePoll();
 // Free roam's horn (horn_button: dpad_left by default, held; dpad_right, rear_l3, rear_r3 or off): held now, while free

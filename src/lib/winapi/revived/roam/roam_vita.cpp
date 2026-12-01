@@ -24,6 +24,7 @@ extern "C"
 #include <lib/gamepad.h>
 #include <platform/time.h>
 #include <platform/ime.h>
+#include <platform/config.h>
 #include <lib/winapp.h>
 #include <platform/log.h>
 #include <platform/cloud_saves.h>
@@ -599,7 +600,11 @@ int roam_host_chat_menu(const char** title, const char** keys, const char** text
         texts[n] = text;
         ++n;
     }
-    if (button >= 0)
+    static const char* const Modes[] = { "toggle", "hold" };
+    const bool holdMode = pf::Config::getChoice("quick_chat_mode", Modes, 2, 0) == 1;
+    if (button >= 0 && holdMode)
+        snprintf(hint, size_t(hintSize), "Let go to close     $BIND_SELECT$ Message");
+    else if (button >= 0)
         snprintf(hint, size_t(hintSize), "%s Close     $BIND_SELECT$ Message", close);
     else
         snprintf(hint, size_t(hintSize), "Let go of Select to close");

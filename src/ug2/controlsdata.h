@@ -100,6 +100,17 @@ bool isStick(Control control);
 // One control per action: stick pairs win, then lowest button.
 void onePerAction(Binds* binds);
 
+// Customize's Hold/Press switch: every entry but steering, Accelerate, Brake and free look (Jah 2026-12-01)
+inline bool entryHoldable(Entry e)
+{
+    return e != EntrySteerLeft && e != EntrySteerRight && e != EntryFreeLook && e != EntryAccelerate && e != EntryBrake &&
+           e >= 0 && e < EntryCount;
+}
+// The entry's name in cfg lists (hold_binds): "steer_left", "world_map"...
+const char* entryKey(Entry entry);
+// The Vita input of a button control, -1 for a stick.
+int controlInput(Control control);
+
 const char* controlTypeName(int type);          // "1".."4", "Custom"
 const char* actionName(uint32_t action);        // English, for logs
 const char* roleName(StickRole role);           // English, for logs

@@ -365,4 +365,20 @@ const char* roleName(StickRole role)
     return Names[role];
 }
 
+const char* entryKey(Entry entry)
+{
+    static const char* const Keys[EntryCount] = { "steer_left", "steer_right", "free_look", "accelerate", "brake",
+        "handbrake", "nitrous", "shift_up", "shift_down", "look_back", "change_camera", "enter_shop", "world_map",
+        "read_sms", "career_stats", "hydraulics", "hydraulics_bounce", "headlights" };
+    return entry >= 0 && entry < EntryCount ? Keys[entry] : "";
+}
+
+int controlInput(Control control)
+{
+    namespace in = win32::controls;
+    static const int Inputs[ControlCount] = { in::Triangle, in::Circle, in::Cross, in::Square, in::L, in::R, in::DpadUp,
+        in::DpadDown, in::DpadLeft, in::DpadRight, -1, -1, in::RearL2, in::RearR2, in::RearL3, in::RearR3 };
+    return control >= 0 && control < ControlCount ? Inputs[control] : -1;
+}
+
 }}

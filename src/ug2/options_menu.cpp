@@ -257,6 +257,7 @@ const Option NeonLevels[] = { { "1", "1.0 (the game's)" }, { "0", "Off" }, { "0.
 
 // Options > Controls > Customize's Hold/Press switch of a button (controlsshell.cpp)
 const Option HoldPress[] = { { "hold", "Hold" }, { "press", "Press" } };
+const Option ToggleHold[] = { { "toggle", "Toggle" }, { "hold", "Hold" } };
 
 // Quick chat's phrases (nfsu2.xyz's, src/lib/winapi/revived/roam/phrases.h) by their numbers: the common ones.
 const Option Phrases[] = { { "0", "Hey!" }, { "1", "Nice car!" }, { "2", "Thanks!" }, { "3", "Bye!" }, { "4", "Yes" }, { "5", "No" }, { "6", "Sorry!" }, { "7", "lol" }, { "8", "Follow me!" }, { "9", "Wait up!" }, { "10", "Let's go!" }, { "11", "Nice!" }, { "12", "Race?" }, { "13", "Join my race!" }, { "14", "gg" }, { "15", "One more?" }, { "16", "Yo!" }, { "17", "Hi all!" }, { "18", "Welcome!" }, { "19", "Welcome back!" }, { "20", "Long time no see!" }, { "21", "Good luck!" }, { "22", "Have fun!" }, { "23", "Gotta go!" }, { "24", "See you around!" }, { "25", "Good night!" }, { "26", "brb" }, { "27", "Back!" }, { "28", "Sure!" }, { "29", "Maybe" }, { "30", "Okay" }, { "31", "Nope" }, { "33", "On my way!" }, { "41", "ty" }, { "42", "np" }, { "44", "My bad!" } };
@@ -431,6 +432,10 @@ const Item Controller[] = {
       "Hold: held a quarter of a second it honks and a tap is still the button's; Press: the button only honks." },
     { "Drift button mode", Cfg, "drift_button_mode", Choice, OPTIONS(HoldPress), "hold", 0, nullptr,
       "Hold: held a quarter of a second it switches drift mode and a tap is still the button's; Press: at once." },
+    { "Hold binds", Cfg, "hold_binds", Text, nullptr, 0, "", 250, "",
+      "The game's actions set to Hold in Customize: each acts only once its button is held a quarter of a second." },
+    { "Quick chat mode", Cfg, "quick_chat_mode", Choice, OPTIONS(ToggleHold), "toggle", 0, nullptr,
+      "Toggle: a press opens the quick chat menu and the next closes it; Hold: the menu while the button is held." },
     { "Headlights mode", Cfg, "headlights_mode", Choice, OPTIONS(HoldPress), "press", 0, nullptr,
       "Press: each press switches the lights; Hold: only a press held a quarter of a second does." },
 };
@@ -1190,7 +1195,7 @@ bool applyLive(int g, int i)
                                         "free_look_ease_back", "free_look_swing", "camera_stick", "camera_stick_speed",
                                         "quick_chat_button",
                                         "horn_button", "horn_touch_button", "drift_button",
-                                        "horn_button_mode", "drift_button_mode", "headlights_mode" };
+                                        "horn_button_mode", "drift_button_mode", "headlights_mode", "quick_chat_mode", "hold_binds" };
     const Item& it = item(g, i);
     // The stance's switch: stance_vita.c reads the .ini again at the next car it draws.
     static const char* const StanceKeys[] = { "Stance" };

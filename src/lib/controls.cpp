@@ -145,6 +145,28 @@ void closeQuickChat()
     s_chatCloseWanted.store(true, std::memory_order_relaxed);
 }
 
+static std::atomic<uint32_t> s_holdInputs{0};
+
+void setHoldInputs(uint32_t inputs)
+{
+    s_holdInputs.store(inputs, std::memory_order_relaxed);
+}
+
+// quick_chat_mode: toggle (the default, Jah 2026-12-01) or hold
+static bool quickChatHold()
+{
+    static std::atomic<unsigned> s_generation{~0u};
+    static std::atomic<bool> s_hold{false};
+    const unsigned generation = pf::Config::generation();
+    if (s_generation.load(std::memory_order_acquire) != generation)
+    {
+        static const char* const Names[] = { "toggle", "hold" };
+        s_hold.store(pf::Config::getChoice("quick_chat_mode", Names, 2, 0) == 1, std::memory_order_relaxed);
+        s_generation.store(generation, std::memory_order_release);
+    }
+    return s_hold.load(std::memory_order_relaxed);
+}
+
 void notePoll()
 {
     s_polls.fetch_add(1, std::memory_order_relaxed);
@@ -840,6 +862,8 @@ Mapper::Mapper()
     ,   m_chatUsed(false)
     ,   m_chatSwallow(0)
     ,   m_chatOpen(false)
+    ,   m_chatPulseEndUs(0)
+    ,   m_actHeldUs{}
     ,   m_steer(0.0f)
     ,   m_steerUs(0)
     ,   m_hold{ {}, {}, {}, {}, {} }
@@ -1027,14 +1051,24 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
     if (chatButton >= 0)
     {
         const uint32_t key = bit(Input(chatButton));
+        const bool holdMode = quickChatHold();
         if (pressed & key)
         {
-            m_chatOpen = !m_chatOpen;
+            m_chatOpen = holdMode ? true : !m_chatOpen;
             m_chatSinceUs = nowUs;
             m_chatUsed = false;
         }
         if (inputs & key)
             chatHidden = key;
+        else if (holdMode && m_chatOpen)
+        {
+            // quick_chat_mode=hold: let go, the menu closes; a short tap that picked nothing reaches the game
+            m_chatOpen = false;
+            if (!m_chatUsed && nowUs - m_chatSinceUs < 400000)
+                m_chatPulseEndUs = nowUs + s_tapUs;
+        }
+        if (nowUs < m_chatPulseEndUs && !(inputs & key))
+            chatPulse = key;
         if (m_chatOpen)
         {
             Input slots[7];
@@ -1045,7 +1079,8 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
                     state.sayChord = i;
                     m_chatUsed = true;
                     m_chatSwallow |= bit(slots[i]);
-                    m_chatOpen = false;
+                    if (!holdMode)
+                        m_chatOpen = false;
                 }
             if (pressed & bit(Select))
             {
@@ -1153,7 +1188,24 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
     }
     else
         m_hold[1] = {};
-    const uint32_t normal = (inputs & ~m_chorded & ~chatHidden & ~m_chatSwallow & ~hornHidden & ~driftHidden & ~lobbyHidden) |
+    // Customize's Hold on the game's actions (hold_binds): while driving, their buttons reach the game only once held
+    // HoldUs; a tap does nothing
+    uint32_t actHidden = 0;
+    const uint32_t holdInputs = driving ? s_holdInputs.load(std::memory_order_relaxed) : 0;
+    for (int i = 0; i < InputCount; ++i)
+    {
+        const uint32_t key = bit(Input(i));
+        if (!(holdInputs & key) || !(inputs & key))
+        {
+            m_actHeldUs[i] = 0;
+            continue;
+        }
+        if ((pressed & key) || !m_actHeldUs[i])
+            m_actHeldUs[i] = nowUs ? nowUs : 1;
+        if (nowUs - m_actHeldUs[i] < HoldUs)
+            actHidden |= key;
+    }
+    const uint32_t normal = (inputs & ~m_chorded & ~chatHidden & ~m_chatSwallow & ~hornHidden & ~driftHidden & ~lobbyHidden & ~actHidden) |
                             chatPulse | holdPulse;
     // steering=digital: the left stick is left, centre or right, and its X axis ramps to full lock and back as a
     // keyboard's steering does (the D-pad is not involved).
