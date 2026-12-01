@@ -349,6 +349,9 @@ render::Frame* Device::frame(WinApplication* app, x86::CPU& cpu)
         app->lockContext(cpu);
         applyMsaa(m_frame->index);
         m_frame->msaaSamples = uint8_t(m_msaaSamples);
+#ifdef DEV_TOOLS
+        m_frame->eyeSet = false;
+#endif
         if (bridge::g_frameHook)
             bridge::g_frameHook(m_frame->index);
         if (timed)
@@ -910,6 +913,14 @@ __attribute__((always_inline)) inline HRESULT Device::draw(
     d.vertexCount = count;
     d.viewport = viewport;
     d.tag = tag;
+#ifdef DEV_TOOLS
+    d.object = render::g_drawObject ? render::g_drawObject() : 0;
+    if (d.object && !f->eyeSet && render::g_drawEye)
+    {
+        render::g_drawEye(f->eye);
+        f->eyeSet = true;
+    }
+#endif
     r.draw = slot;
     r.primitive = primitive(type);
     r.layout = layout;

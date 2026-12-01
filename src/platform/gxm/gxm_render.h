@@ -4,6 +4,7 @@
 // Direct3D frames on SceGxm (platform/render.h): GPU memory, resources, frame slots (game thread) and the
 // drawing of a frame's scenes (render thread). Used by gxm_device.cpp.
 
+#include "draw_sort.h"
 #include <platform/gxm.h>
 #include <platform/switches.h>
 #include <platform/render.h>
@@ -12,7 +13,9 @@
 #include <psp2/kernel/sysmem.h>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -270,6 +273,7 @@ private:
         SceGxmShaderPatcherId           id = nullptr;
         const SceGxmProgram*            program = nullptr;
         std::vector<const SceGxmProgramParameter*> fields;
+        std::vector<int16_t>            direct;             // per field: float offset for memcpy, -1 uses the library
         uint32_t                        uniformBytes = 0;   // default uniform buffer
     };
     struct FragmentProgram
@@ -277,6 +281,7 @@ private:
         SceGxmShaderPatcherId           id = nullptr;
         const SceGxmProgram*            program = nullptr;
         std::vector<const SceGxmProgramParameter*> fields;
+        std::vector<int16_t>            direct;             // as VertexProgram::direct
         uint32_t                        uniformBytes = 0;
         unsigned int                    units[render::MaxSamplers] = {};
         bool                            owned = false;      // registered here (not a copy of another entry)
@@ -292,11 +297,13 @@ private:
         SceGxmVertexProgram*    program = nullptr;
         uint8_t                 source = 0;         // render::VertexProgram
         uint32_t                drawSize = 0, stateSize = 0, uniformBytes = 0;
+        uint32_t                reservedBytes = 0;  // sceGxmReserveVertexDefaultUniformBuffer's size
     };
     struct FragmentEntry
     {
         SceGxmFragmentProgram*  program = nullptr;
         uint32_t                stateSize = 0, uniformBytes = 0;
+        uint32_t                reservedBytes = 0;  // sceGxmReserveFragmentDefaultUniformBuffer's size
     };
     struct DrawPrograms
     {
@@ -324,6 +331,14 @@ private:
         bool                    precomputed = false;    // m_precomputed at the start of the frame
         FramePool               data{"gxm_draws", 512 * 1024};
         HostArena               words;
+        struct CachedTexture
+        {
+            const void*         key = nullptr;
+            SceGxmTexture       base;
+            render::Sampler     sampler;
+            SceGxmTexture       result;
+        };
+        CachedTexture           textures[64];           // samplerTexture results (gxm_texture_cache)
     };
     // A thread recording command lists: a deferred context and the pools its memory callbacks draw from.
     struct Worker
@@ -337,26 +352,24 @@ private:
         uint32_t                frame = 0;      // frame its pools were begun for
         Thread*                 thread = nullptr;
         uint8_t                 index = 0;      // in m_workers
-        std::atomic<bool>       abandon{false}; // the job it records was finished by another recorder: stop
     };
-    enum JobState : uint8_t
-    {
-        JobFree,
-        JobClaimed,     // a worker records it
-        JobDone
-    };
-    // A range of a scene's draws recorded into one command list.
+    // A range of a scene's draws recorded into one command list, by the worker that claims it and perhaps by the
+    // render thread too (recordings 0 and 1); the first recording finished is used.
     struct Job
     {
         uint32_t                scene, begin, end;  // m_order range
-        bool                    ok;
-        SceGxmCommandList       list;
-        JobState                state;
-        uint8_t                 worker;             // the claiming worker
+        SceGxmCommandList       lists[2];
+        bool                    ok[2];
+        std::atomic<int8_t>     used{-1};           // the recording used, -1 while none is finished
+        std::atomic<bool>       abandon{false};     // a recording is finished: the other one stops
     };
+    // m_claim: the next job to claim (bits 0-9), the job count (10-19) and the recordLists call (20-31).
     enum : uint32_t
     {
-        NoJob = 0xffffffffu
+        MaxJobs = 511,
+        ClaimCountShift = 10,
+        ClaimGenerationShift = 20,
+        ClaimIndexMask = (1u << ClaimCountShift) - 1
     };
 
     // A queued write (from null) or copy.
@@ -393,6 +406,8 @@ private:
     bool waitForPending();
     const VertexEntry* vertexProgram(uint8_t program, uint8_t layout);
     const FragmentEntry* fragmentProgram(const render::DrawState& state, bool msaa);
+    // The draw runs world_f_half (particle_precision=half).
+    bool halfPrecision(const render::DrawState& state) const;
     // Creates the fragment program of a cache key (fragmentKey) and adds it to the cache.
     const FragmentEntry* createFragment(uint64_t key);
     SceGxmRenderTarget* renderTarget(uint32_t width, uint32_t height, bool msaa);
@@ -403,9 +418,11 @@ private:
     void drawPrecomputed(Recorder& recorder, const render::Frame& frame, uint32_t index);
     void setFixedState(ContextState& c, SceGxmContext* context, const render::Frame& frame, const render::DrawCall& d,
                        bool first);
-    SceGxmTexture samplerTexture(const render::DrawState& s, uint32_t i) const;
+    SceGxmTexture samplerTexture(Recorder& r, const render::DrawState& s, uint32_t i) const;
+    SceGxmTexture buildTexture(const render::DrawState& s, uint32_t i) const;
     void upload(void* buffer, const render::UniformField* fields, uint8_t count,
-                const std::vector<const SceGxmProgramParameter*>& parameters, const float* constants);
+                const std::vector<const SceGxmProgramParameter*>& parameters, const std::vector<int16_t>& direct,
+                const float* constants);
     // Command lists (setting gxm_lists): workers on the render core, core 3 (core3_tasks=helpers) and core 2 record the
     // frame's scenes in ranges; the immediate context executes the lists in order.
     void initLists();
@@ -418,14 +435,16 @@ private:
     static void* fragmentMemory(void* worker, SceSize requested, SceSize* size);
     bool recordLists(const render::Frame& frame);
     void runJobs(Worker& worker);
-    // Records a job into list; stops early (the list is not used) when the worker's abandon flag is set.
+    // Records a job into list; stops early (the list is not used) when the job's abandon flag is set.
     bool recordJob(Worker& worker, const render::Frame& frame, const Job& job, SceGxmCommandList* list);
     void beginWorkerFrame(Worker& worker, const render::Frame& frame);
-    // A recorder ended job index of generation: the first to end it gives the job its list.
-    void finishJob(Worker& worker, uint32_t generation, uint32_t index, bool ok, const SceGxmCommandList& list);
-    // Render thread: records claimed jobs the workers have not finished, until every job is done.
+    // A recorder ended its recording of a job; true when it is the one used.
+    static bool finishJob(Job& job, uint32_t recording, bool ok, const SceGxmCommandList& list);
+    // Render thread: records the jobs the workers have not finished, until every job is done.
     void stealJobs(const render::Frame& frame);
-    // Waits until no recorder reads a frame's draws any more.
+    // A helper thread leaves runJobs; wakes waitRecorders when it was the last.
+    void leaveRecording();
+    // Waits until no helper thread reads a frame's draws any more.
     void waitRecorders();
 
     SceGxmContext*          m_context = nullptr;
@@ -459,13 +478,17 @@ private:
 
     VertexProgram           m_vertexPrograms[render::VpCount];
     FragmentProgram         m_fragmentPrograms[render::FpCount][Variants];
+    SceGxmShaderPatcherId   m_worldHalf = nullptr;      // world_f_half for particle_precision=half
+    bool                    m_particleHalf = false;
     std::unordered_map<uint32_t, VertexEntry>              m_vertexCache;
     std::unordered_map<uint64_t, FragmentEntry>            m_fragmentCache;
     bool                    m_loadingPrograms = false;  // loadPrograms runs: creations are not render thread work
     std::map<uint32_t, SceGxmRenderTarget*>                 m_targets;
 
     // Render thread (and workers, read only while they record).
-    std::atomic<bool>           m_precomputed{true};    // precomputed states and draws (setting gxm_precomputed)
+    std::atomic<bool>           m_precomputed{false};   // precomputed states and draws (setting gxm_precomputed)
+    bool                        m_directUniforms = true;    // setting gxm_direct_uniforms
+    bool                        m_textureCache = true;      // setting gxm_texture_cache
     NFSU_DEV_FIELD(bool, m_cullSwap, false);            // D3DCULL_CW drawn as SCE_GXM_CULL_CCW and back (cull_swap)
     Recorder                    m_main;                 // the immediate context
     std::vector<DrawPrograms>   m_programs;             // per draw of the frame being drawn
@@ -473,10 +496,31 @@ private:
     std::vector<uint32_t>       m_order;                // draw indices of the scenes, carried clears first
     NFSU_DEV_FIELD(bool, m_drawSort, true);             // setting alpha_draw_order
     bool                        m_checkPass = false;
+#ifdef DEV_TOOLS
+    bool                        m_sceneLog = false;     // setting gpu_scene_log
+    // debug_occlusion_frames: depth-writing draws replayed with depth EQUAL and the visibility test.
+    struct OcclusionDraw
+    {
+        uint32_t    scene, draw;
+    };
+    static const uint32_t       OcclusionMax = 16384;   // visibility indices per GPU core
+    std::vector<OcclusionDraw>  m_occlusionDraws;
+    SceUID                      m_visibilityUid = -1;
+    uint32_t*                   m_visibility = nullptr; // OcclusionMax words per GPU core
+    bool                        m_occlusionPass = false;
+    uint32_t                    m_occlusionIndex = 0;
+    bool startOcclusion();
+    void replayOcclusion(const render::Frame& frame, uint32_t scene, const ScenePlan& p);
+    void finishOcclusion(const render::Frame& frame, int label);
+    // debug_visibility_bake: appends the frame's objects, visible or not, to visibility_bake.bin.
+    void bakeOcclusion(const render::Frame& frame);
+    FILE*                       m_bake = nullptr;
+    uint32_t                    m_bakeFrames = 0;
+#endif
     NFSU_DEV_FIELD(uint32_t, m_skipVp, 0);              // debug_skip_vp: program bit mask not drawn
     NFSU_DEV_FIELD(uint32_t, m_skipFp, 0);              // debug_skip_fp
     NFSU_DEV_FIELD(uint32_t, m_maxDraws, 0);            // debug_max_draws: draws kept per frame, 0 all
-    std::vector<uint32_t>       m_held;                 // sortScene: alpha-tested draws not placed yet
+    std::vector<HeldDraw>       m_held;                 // sortScene
     SortStats                   m_sortStats;
     NFSU_DEV_FIELD(float, m_sceneScale, 1.0f);          // debug_scene_scale: every scene's viewport scale
     uint32_t                    m_sceneSignature = 0, m_sceneLogs = 0, m_sceneLogFrame = 0;
@@ -492,15 +536,16 @@ private:
     // Command lists. m_workers[0] is the render thread's own deferred context.
     std::vector<Worker*>        m_workers;
     Mutex*                      m_jobLock = nullptr;
-    CondVar*                    m_jobsDone = nullptr;
+    CondVar*                    m_recordersDone = nullptr;    // waitRecorders sleeps on it with m_jobLock
     Semaphore*                  m_wake = nullptr;
-    std::vector<Job>            m_jobs;                 // guarded by m_jobLock while workers run
+    std::unique_ptr<Job[]>      m_jobs;                 // MaxJobs; written by the render thread while none is claimable
+    uint32_t                    m_jobCount = 0;
     const render::Frame*        m_jobFrame = nullptr;
-    uint32_t                    m_nextJob = 0, m_doneJobs = 0;
+    std::atomic<uint32_t>       m_claim{0};
     uint32_t                    m_jobGeneration = 0;    // counts recordLists calls
-    uint32_t                    m_recording = 0;        // recorders inside recordJob
-    uint32_t                    m_stealing = NoJob;     // the job the render thread records for a worker
-    bool                        m_stop = false;
+    std::atomic<uint32_t>       m_recording{0};         // helper threads inside runJobs
+    std::atomic<uint32_t>       m_recorderWaiters{0};   // threads inside waitRecorders
+    std::atomic<bool>           m_stop{false};
 };
 
 }}

@@ -104,7 +104,8 @@ struct ModView
     std::string file;                   // full path of the group's ini
     pf::cfgfile::FileState fileState = pf::cfgfile::FileState::Missing;
     std::string warning;                // shown while the group's ini is unreadable
-    std::string downloadName;           // the source mod, named in the download pop-up
+    std::string downloadName;           // the files, named in the download pop-up
+    std::string downloadFrom;           // their host, credited in the pop-ups; empty: the internet
     uint64_t downloadSpace = 0;         // free bytes a download needs; 0: its files cannot be downloaded
 };
 
@@ -126,7 +127,8 @@ public:
         Phase phase = Phase::Download;
         float fraction = 0.0f;          // of the whole bar: download to 0.5, unpack to 0.9, install to 1
         uint64_t downloaded = 0;
-        uint64_t total = 0;             // the archive's size
+        uint64_t total = 0;             // all archives' size
+        std::string file;               // the archive being fetched or unpacked
         std::string error;              // one line, when Failed
     };
 

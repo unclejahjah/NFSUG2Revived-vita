@@ -452,6 +452,9 @@ struct DrawCall
     uint32_t        vertexCount;        // vertices the indices reach (min index 0)
     uint16_t        viewport;           // index into Frame::viewports
     uint8_t         tag;                // drawTag() at the draw: 1 particle batch
+#ifdef DEV_TOOLS
+    uint32_t        object;             // g_drawObject() at the draw
+#endif
 };
 
 // A render target: a target texture (a cube face) or the back buffer (null), and a depth surface or none.
@@ -495,10 +498,25 @@ struct Frame
     uint32_t    commandCount;                       // words
     bool        uploads;                            // a texture it reads had uploads when it was recorded
     uint8_t     msaaSamples;                        // setting msaa: 1, 2 or 4; set by the layer at frame open
+#ifdef DEV_TOOLS
+    float       eye[4];                             // g_drawEye at the first draw with an object
+    bool        eyeSet;
+#endif
 };
 
 // Game hook: tag for the draw being recorded; null: 0.
 extern uint8_t (*g_drawTag)();
+
+#ifdef DEV_TOOLS
+// debug_occlusion_frames: label of the next frame the renderer measures; -1 none.
+extern std::atomic<int> g_occlusionRequest;
+// Game hook: the scenery instance of the draw being recorded; null: 0.
+extern uint32_t (*g_drawObject)();
+// Game hook: the player view's eye and the bake yaw, for Frame::eye.
+extern void (*g_drawEye)(float* eyeAndYaw);
+// debug_visibility_bake: every frame with an eye is measured into visibility_bake.bin.
+extern std::atomic<bool> g_occlusionBake;
+#endif
 
 // What optimised_particles switches.
 struct ParticleOptions

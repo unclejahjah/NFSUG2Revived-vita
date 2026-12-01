@@ -888,8 +888,9 @@ std::string Configurator::popupText() const
     case Screen::ConfirmDownload:
     {
         const ModView& view = m_mods[m_download].view;
-        return "This mod requires files for " + view.downloadName + " to be downloaded from the internet. Total free "
-               "space required: " + megabytes(view.downloadSpace, true) + ". Begin download?";
+        return "This mod requires files for " + view.downloadName + " to be downloaded from " +
+               (view.downloadFrom.empty() ? "the internet" : view.downloadFrom) + ". Total free space required: " +
+               megabytes(view.downloadSpace, true) + ". Begin download?";
     }
     case Screen::ConfirmStop:
         return "Stop the download? The files fetched so far will be removed.";
@@ -909,9 +910,10 @@ std::string Configurator::progressText() const
     switch (m_progress.phase)
     {
     case ModFiles::Phase::Download:
-        return megabytes(m_progress.downloaded, false) + " / " + megabytes(m_progress.total, false);
+        return (m_progress.file.empty() ? std::string() : m_progress.file + ": ") +
+               megabytes(m_progress.downloaded, false) + " / " + megabytes(m_progress.total, false);
     case ModFiles::Phase::Unpack:
-        return "Unpacking...";
+        return m_progress.file.empty() ? "Unpacking..." : "Unpacking " + m_progress.file + "...";
     default:
         return "Installing...";
     }

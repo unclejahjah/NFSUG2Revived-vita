@@ -632,6 +632,9 @@ __attribute__((noinline)) render::DrawCall& Resolver::moved(render::Frame& f, ui
     to.viewport = from.viewport;
     to.tag = from.tag;
 #ifdef DEV_TOOLS
+    to.object = from.object;
+#endif
+#ifdef DEV_TOOLS
     if (bridge::s_clock)
         ++bridge::s_totals.shifted;
 #endif

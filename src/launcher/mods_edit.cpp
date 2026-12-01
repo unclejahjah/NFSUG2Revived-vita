@@ -209,10 +209,13 @@ std::vector<cfgui::ModView> views(const std::string& gameFolder)
             view.enabled = s.keyFound ? s.on : view.vanilla != "0" && !view.vanilla.empty();
             if (!s.met)
                 view.requirements = s.requirements;
-            if (src.downloadable())
+            if (src.downloadable() && !setting.requirementsString(gameFolder).empty())
             {
-                view.downloadName = src.mod;
-                view.downloadSpace = src.download.spaceNeeded();
+                const Download& d = src.download;
+                view.downloadName = (d.name.empty() ? std::string(src.mod) : d.name) +
+                                    (d.author.empty() ? std::string() : " by " + d.author);
+                view.downloadFrom = d.from;
+                view.downloadSpace = d.spaceNeeded();
             }
             view.details.push_back(mod.description);
             if (mod.note)

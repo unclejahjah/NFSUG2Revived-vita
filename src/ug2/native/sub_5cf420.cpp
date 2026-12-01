@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <atomic>
 #include <offload.h>
+#ifdef DEV_TOOLS
+#include "../../dev/draw_objects.h"
+#endif
 #include <winapi/d3d9_probe.h>
 #include <scenery.h>
 #include <winapi/d3d9_native.h>
@@ -569,7 +572,15 @@ bool drawEntry(win32::WinApplication* app, x86::CPU& cpu, State& s, reg32 list)
         return true;
     }
     offload::entryBegin(entry);
+#ifdef DEV_TOOLS
+    if (drawobj::on())
+        drawobj::entryBegin(entry);
+#endif
     const bool ok = drawEntryBody(app, cpu, s, list);
+#ifdef DEV_TOOLS
+    if (drawobj::on())
+        drawobj::entryEnd();
+#endif
     offload::entryEnd();
     stepEnd(cpu);
     return ok;

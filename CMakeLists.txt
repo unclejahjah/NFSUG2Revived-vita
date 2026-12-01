@@ -31,8 +31,8 @@ endif()
 
 set(VITA_APP_NAME "NFS Underground 2")
 set(VITA_TITLEID  "NFSU2REVD")
-set(NFSU_VERSION  "0.9.1")
-set(VITA_VERSION  "00.91")
+set(NFSU_VERSION  "0.9.3")
+set(VITA_VERSION  "00.93")
 
 option(NFSU_LOG_DEBUG        "Verbose runtime logging" OFF)
 option(NFSU_ASSERT_SOFT      "Log failed assertions instead of trapping" OFF)
@@ -353,6 +353,15 @@ else()
   set(NFSU_VPK_EBOOT "${NFSU_SELF}")
   set(NFSU_VPK_GAME "")
 endif()
+# Baked visibility tables (tools/visibility/build_table.py), git-ignored: derived from the game's track data.
+file(GLOB NFSU_VIS_TABLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/visibility/*.vis")
+set(NFSU_VPK_VIS "")
+foreach(table ${NFSU_VIS_TABLES})
+  get_filename_component(name "${table}" NAME)
+  list(APPEND NFSU_VPK_VIS -a "${table}=visibility/${name}")
+endforeach()
+list(LENGTH NFSU_VIS_TABLES NFSU_VIS_COUNT)
+message(STATUS "Visibility tables in the VPK: ${NFSU_VIS_COUNT}")
 set(NFSU_SFO "${CMAKE_BINARY_DIR}/NFSU2VITA.vpk_param.sfo")
 set(NFSU_VPK "${CMAKE_BINARY_DIR}/NFSU2VITA.vpk")
 set(NFSU_TEMPLATE "${CMAKE_BINARY_DIR}/generated/livearea/template.xml")
@@ -371,9 +380,11 @@ add_custom_command(OUTPUT "${NFSU_VPK}"
           -a "${NFSU_TEMPLATE}=sce_sys/livearea/contents/template.xml"
           ${NFSU_VPK_GAME}
           ${NFSU_VPK_LAUNCHER_FILES}
+          ${NFSU_VPK_VIS}
           -s "${NFSU_SFO}" -b "${NFSU_VPK_EBOOT}" "${NFSU_VPK}"
   DEPENDS "${NFSU_SFO}" "${NFSU_SELF}" "${NFSU_LAUNCH_SELF}" "${NFSU_TEMPLATE}" "${NFSU_ART_DIR}/icon0.png"
           "${NFSU_ART_DIR}/livearea/contents/bg.png" "${NFSU_ART_DIR}/livearea/contents/startup.png"
+          ${NFSU_VIS_TABLES}
   COMMENT "Building NFSU2VITA.vpk"
   VERBATIM)
 add_custom_target(NFSU2VITA.vpk-vpk ALL DEPENDS "${NFSU_VPK}")

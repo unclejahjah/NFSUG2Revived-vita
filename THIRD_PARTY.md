@@ -103,7 +103,9 @@ text is in `src/ug2/mini/LICENSE`. It reads and edits the mods' ini files. It is
 The launcher can fetch a mod's files for the Mods tab (`src/launcher/mods_download.cpp`); only the launcher
 (eboot.bin) links the code and libraries below, the game links none of them. Archives are read with
 [libarchive](https://www.libarchive.org) 3.8.9, BSD 2-Clause License, with liblzma from XZ Utils 5.8.4 (BSD Zero Clause
-License) and bzip2 1.0.8 (its own BSD-style license) for 7z and zip compression. libarchive is not part of the
+License) and bzip2 1.0.8 (its own BSD-style license) for 7z and zip compression. Its RAR readers (RAR4 and RAR5) are
+libarchive's own BSD 2-Clause code, RAR4 with the public-domain PPMd decoder by Igor Pavlov and Dmitry Shkarin; they
+use no unRAR code and add no licence terms. libarchive is not part of the
 repository: `tools/vita/build_libarchive.py` downloads that release, checks its SHA-256 and builds only its readers as a
 static library. Transfers use libcurl 8.22.0 built with Mbed TLS (curl license), Mbed TLS 3.6.5 (Apache License 2.0),
 Zstandard (BSD) and zlib (zlib License). These libraries and liblzma and bzip2 are VitaSDK packages that
@@ -112,6 +114,16 @@ Zstandard (BSD) and zlib (zlib License). These libraries and liblzma and bzip2 a
 contributors, MIT License). `src/launcher/cacert.pem` is the Mozilla CA bundle as published by the curl project on
 5 November 2026 (Mozilla Public License 2.0). The licence texts are in `src/launcher/LICENSES.txt`, which the VPK
 carries as `launcher/LICENSES.txt`.
+
+The files are fetched from their hosts when the player asks; none are in the repository or the VPK, and the download
+pop-ups credit each host:
+
+- EU Car Content: the Peugeot 106 and Vauxhall Corsa car files of the European PC release (Electronic Arts), from the
+  "Regional US and EU Cars REUP" upload on nfsmods.xyz, through its MediaFire link
+  (`Regional_US_and_EU_Cars.zip`). Only the two EU cars are installed; its US cars (Civic, RSX) are the US game's own
+  and are never written. The pop-up says "Files from MediaFire, via nfsmods.xyz".
+- Development builds only: 'Bayview's Best' Car Pack 2.0.1 by moses ([nfsmods.xyz/mod/5196](https://nfsmods.xyz/mod/5196)),
+  from its MediaFire link. The pop-up names moses and "MediaFire, via nfsmods.xyz".
 
 ## NFSU2 Extra Options
 

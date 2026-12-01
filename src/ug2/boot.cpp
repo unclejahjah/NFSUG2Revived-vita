@@ -551,22 +551,30 @@ uint64_t writeShown(const char* path)
     }
 }
 
-// debug_shot_frames=a,b,c: race frames; fN rendered frame N; lN N frames after loading.
+struct Shot { int n; char kind; };
+
+// a,b,c: race frames; fN rendered frame N; lN N frames after loading.
+std::vector<Shot> frameList(const char* text)
+{
+    std::vector<Shot> frames;
+    while (text && *text)
+    {
+        const char kind = (*text == 'f' || *text == 'l') ? *text : 0;
+        frames.push_back({atoi(text + (kind != 0)), kind});
+        text = strchr(text, ',');
+        text = text ? text + 1 : nullptr;
+    }
+    return frames;
+}
+
+// debug_shot_frames and debug_occlusion_frames.
 void shotAt(int raceFrame, int frame, int afterLoad)
 {
-    struct Shot { int n; char kind; };
-    static const std::vector<Shot> s_frames = [] {
-        std::vector<Shot> frames;
-        const char* text = NFSU_DEV_STRING("debug_shot_frames", "");
-        while (text && *text)
-        {
-            const char kind = (*text == 'f' || *text == 'l') ? *text : 0;
-            frames.push_back({atoi(text + (kind != 0)), kind});
-            text = strchr(text, ',');
-            text = text ? text + 1 : nullptr;
-        }
-        return frames;
-    }();
+    static const std::vector<Shot> s_occlusion = frameList(NFSU_DEV_STRING("debug_occlusion_frames", ""));
+    for (const Shot& s : s_occlusion)
+        if (s.n == (s.kind == 'f' ? frame : s.kind == 'l' ? afterLoad : raceFrame))
+            pf::render::g_occlusionRequest.store(s.n, std::memory_order_release);
+    static const std::vector<Shot> s_frames = frameList(NFSU_DEV_STRING("debug_shot_frames", ""));
     for (const Shot& s : s_frames)
     {
         if (s.n != (s.kind == 'f' ? frame : s.kind == 'l' ? afterLoad : raceFrame))

@@ -11,7 +11,7 @@
 
 namespace ug2 { namespace mods {
 
-// The Extra Options features in modreq::SettingId order.
+// The Extra Options features in modreq::SettingId order; dev builds add a car pack that only tests the download.
 enum Id
 {
     EuCarContent,
@@ -21,6 +21,9 @@ enum Id
     EnableHiddenCameraModes, RemoveRaceBarriers, RemoveLockedAreaBarriers, ShowPercentOn1LapRaces,
     StartingCash, UnlockAllThings, NeonBrightness,
     VisualRepRemover,
+#ifdef DEV_SETTINGS
+    BayviewGs300, BayviewCivic, BayviewFx45, BayviewCorvette,
+#endif
     Count
 };
 
@@ -41,17 +44,32 @@ struct FileLocation
     uint64_t bytes;
 };
 
+// One archive of a download, fetched directly or through a download page.
+struct Archive
+{
+    std::string url;            // https: the archive (zip, 7z or rar), or with link the page that links to it
+    std::string link;           // page kind: the href to take, '#' for digits and '*' for one path part
+    std::string name;           // shown while fetched; empty: the URL's last part
+    uint64_t bytes = 0;
+    std::string sha256;         // lower-case hex
+    std::vector<FileLocation> files;
+
+    std::string fileName() const;
+};
+
 // Where a mod's files can be fetched from; launcher only, the game never downloads.
 struct Download
 {
-    std::string url;            // direct HTTPS link to the archive (zip, 7z or rar)
-    uint64_t archiveBytes = 0;
-    std::string archiveSha256;  // lower-case hex
-    std::vector<FileLocation> files;
+    std::string name;           // named in the pop-up; empty: the source mod's
+    std::string author;         // credited after the name
+    std::string from;           // credited as the files' host; empty: the internet
+    std::vector<Archive> archives;
 
+    uint64_t archiveBytes() const;
     uint64_t installedBytes() const;
-    // Archive plus installed bytes: the archive stays until installed.
-    uint64_t spaceNeeded() const { return archiveBytes + installedBytes(); }
+    size_t fileCount() const;
+    // Archives plus installed bytes: the archives stay until installed.
+    uint64_t spaceNeeded() const { return archiveBytes() + installedBytes(); }
 };
 
 // A PC mod, a group of the Mods tab: every key of its ini, in the ini's order.
@@ -62,15 +80,16 @@ struct Source
     const char* author;
     const char* iniPath;        // relative to the game folder
     std::vector<IniKey> keys;
-    Download download;          // empty url: the files cannot be downloaded
+    Download download;          // no archives: the files cannot be downloaded
 
-    // Empty when the mod has no download.
-    const std::string& downloadUrl() const { return download.url; }
-    const std::vector<FileLocation>& fileLocations() const { return download.files; }
-    bool downloadable() const { return !download.url.empty() && !download.files.empty(); }
+    bool downloadable() const;
 };
 
+#ifdef DEV_SETTINGS
+enum SourceId { ExtraOptions, NoVisualRep, BayviewsBest, SourceCount };
+#else
 enum SourceId { ExtraOptions, NoVisualRep, SourceCount };
+#endif
 
 // A supported key: its name, section, key and requirements are the shared setting's (mods_require.h), or for a
 // launcher-only entry its own.

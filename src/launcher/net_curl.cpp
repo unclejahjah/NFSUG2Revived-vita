@@ -47,6 +47,7 @@ namespace
 const char UserAgent[] = "NFSU2VITA/" NFSU_VERSION;
 const int ReceiveBytes = 512 * 1024;   // doubled the Vita's throughput (88 to 169 KB/s)
 std::string s_caFile;
+bool s_plainHttp = false;
 bool s_curl = false;
 #ifdef __vita__
 const int NetMemoryBytes = 256 * 1024;
@@ -57,9 +58,11 @@ bool s_netModule = false, s_netInit = false, s_netCtl = false;
 struct Transfer
 {
     const std::atomic<bool>* abort = nullptr;
-    FILE* file = nullptr;
+    FILE* file = nullptr;               // null: into text
+    std::string* text = nullptr;
     uint64_t offset = 0;
     uint64_t limit = 0;
+    uint64_t base = 0;
     std::atomic<uint64_t>* done = nullptr;
     bool overflow = false;
 };
@@ -73,11 +76,11 @@ size_t toFile(char* data, size_t size, size_t count, void* user)
         t.overflow = true;
         return 0;
     }
-    if (fwrite(data, 1, n, t.file) != n)
+    if (t.file ? fwrite(data, 1, n, t.file) != n : (t.text->append(data, n), false))
         return 0;
     t.offset += n;
     if (t.done)
-        t.done->store(t.offset);
+        t.done->store(t.base + t.offset);
     return n;
 }
 
@@ -105,9 +108,9 @@ CURL* handle(const std::string& url, Transfer& t, char* errorText)
     curl_easy_setopt(curl, CURLOPT_USERAGENT, UserAgent);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, url.compare(0, 8, "https://") == 0 ? "https" : "http,https");
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, long(MaxRedirects));
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, s_plainHttp ? "http,https" : "https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, s_plainHttp ? "http,https" : "https");
     curl_easy_setopt(curl, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
     curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
@@ -151,9 +154,10 @@ Result finish(CURL* curl, CURLcode code, const Transfer& t, const char* errorTex
 
 }
 
-bool start(const char* caFile, std::string* error)
+bool start(const char* caFile, bool plainHttp, std::string* error)
 {
     s_caFile = caFile ? caFile : "";
+    s_plainHttp = plainHttp;
 #ifdef __vita__
     if (!s_netModule)
     {
@@ -225,7 +229,7 @@ void stop()
 }
 
 Result download(const std::string& url, const std::string& path, uint64_t* have, uint64_t limit,
-                const std::atomic<bool>* abort, std::atomic<uint64_t>* done, std::string* error)
+                const std::atomic<bool>* abort, uint64_t base, std::atomic<uint64_t>* done, std::string* error)
 {
     for (int attempt = 0;; ++attempt)
     {
@@ -233,6 +237,7 @@ Result download(const std::string& url, const std::string& path, uint64_t* have,
         t.abort = abort;
         t.offset = *have;
         t.limit = limit;
+        t.base = base;
         t.done = done;
         t.file = fopen(path.c_str(), *have ? "ab" : "wb");
         if (!t.file)
@@ -273,6 +278,28 @@ Result download(const std::string& url, const std::string& path, uint64_t* have,
         }
         return result;
     }
+}
+
+Result fetch(const std::string& url, size_t limit, const std::atomic<bool>* abort, std::string* text,
+             std::string* error)
+{
+    Transfer t;
+    t.abort = abort;
+    t.text = text;
+    t.limit = limit;
+    text->clear();
+    char errorText[CURL_ERROR_SIZE];
+    CURL* curl = handle(url, t, errorText);
+    if (!curl)
+    {
+        *error = "curl_easy_init failed";
+        return Result::Failed;
+    }
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 60L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, toFile);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &t);
+    return finish(curl, curl_easy_perform(curl), t, errorText, error);
 }
 
 }}}

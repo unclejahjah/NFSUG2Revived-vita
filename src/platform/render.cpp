@@ -6,6 +6,14 @@
 
 namespace pf { namespace render {
 
+#ifdef DEV_TOOLS
+std::atomic<int> g_occlusionRequest{-1};
+uint32_t (*g_drawObject)() = nullptr;
+void (*g_drawEye)(float*) = nullptr;
+std::atomic<bool> g_occlusionBake{false};
+#endif
+
+
 namespace
 {
 

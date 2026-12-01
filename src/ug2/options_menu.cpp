@@ -96,7 +96,7 @@ const Option SkipIntro[] = { { "off", "Off" }, { "logos", "Logos" }, { "opening"
 const Option FrameRate[] = { { "30", "30 fps" }, { "0", "Unlocked" } };
 const Option LodPixels[] = { { "0", "Off" }, { "64", "64 px" }, { "128", "128 px" }, { "192", "192 px" },
                              { "256", "256 px" } };
-const Option MinPixels[] = { { "0", "Off" }, { "8", "8 px" }, { "12", "12 px" }, { "16", "16 px" }, { "32", "32 px" }, { "48", "48 px" },
+const Option MinPixels[] = { { "0", "Off" }, { "4", "4 px" }, { "8", "8 px" }, { "12", "12 px" }, { "16", "16 px" }, { "32", "32 px" }, { "48", "48 px" },
                              { "64", "64 px" } };
 const Option MixRate[] = { { "0", "Game's own" }, { "44100", "44100 Hz" }, { "32000", "32000 Hz" },
                            { "22050", "22050 Hz" } };
@@ -367,7 +367,7 @@ const Item AudioVideo[] = {
     { "Display", Cfg, "", Heading, nullptr, 0, "", 0, nullptr, nullptr },
     { "Scenery detail distance", Cfg, "dev_world_lod_pixels", Choice, OPTIONS(LodPixels), "64", 0, nullptr,
       "Scenery narrower than this on screen uses its simpler model. More gives speed and more pop-in." },
-    { "Small scenery", Cfg, "dev_world_min_pixels", Choice, OPTIONS(MinPixels), "12", 0, nullptr,
+    { "Small scenery", Cfg, "dev_world_min_pixels", Choice, OPTIONS(MinPixels), "4", 0, nullptr,
       "Scenery smaller than this on screen is not drawn. More gives speed and more pop-in." },
     { "Movies", Cfg, "movies", Choice, OPTIONS(Movies), "vp6preferred", 0, nullptr,
       "How the game's movies play: the converted .mp4 files where they are there, else the original VP6 ones." },
@@ -414,6 +414,8 @@ const Item Controller[] = {
       "full lock and back when released, as on a keyboard." },
     { "Hidden camera modes", Extra, "Gameplay.EnableHiddenCameraModes", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
       "The game's unused camera views join Change Camera's list (Extra Options). Read at start-up." },
+    { "Nitro accelerates", Cfg, "nitro_accelerates", Choice, OPTIONS(OnOff), "off", 0, nullptr,
+      "Nitro also gives full throttle, in every control scheme (0.9.3). Read at start-up." },
     // free roam's buttons: Options > Controls > Customize's rows and Controls' Horn on screen (not in Vita Settings)
     { "Quick chat button", Cfg, "quick_chat_button", Choice, OPTIONS(ChatButtons), "triangle", 0, nullptr,
       "Hold it, then: Up phrase 1, Left 2, Right 3, Cross 4, Circle 5, Square 6 (Down takes Up's place when Up is "

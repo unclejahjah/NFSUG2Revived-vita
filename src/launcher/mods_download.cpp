@@ -1,4 +1,4 @@
-// A mod's files from its archive, each written next to its final place (the Vita cannot create files deep in a
+// A mod's files from its archives, each written next to its final place (the Vita cannot create files deep in a
 // folder tree); a failure or cancel restores the game folder.
 
 #include "mods_download.h"
@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -46,6 +47,29 @@ std::string wholeMegabytes(uint64_t bytes)
     return std::to_string((bytes + Megabyte - 1) / Megabyte) + " MB";
 }
 
+bool matchFrom(const std::string& url, size_t u, const std::string& pattern, size_t p)
+{
+    if (p == pattern.size())
+        return u == url.size();
+    const char c = pattern[p];
+    if (c != '#' && c != '*')
+        return u < url.size() && url[u] == c && matchFrom(url, u + 1, pattern, p + 1);
+    size_t end = u;
+    while (end < url.size() && (c == '#' ? url[end] >= '0' && url[end] <= '9' : !strchr("/\"'<> \t\r\n?#", url[end])))
+        ++end;
+    for (; end > u; --end)
+        if (matchFrom(url, end, pattern, p + 1))
+            return true;
+    return false;
+}
+
+bool lowerHex(const std::string& text)
+{
+    return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    });
+}
+
 }
 
 int folderDepth(const std::string& folder)
@@ -62,6 +86,30 @@ int folderDepth(const std::string& folder)
         start = end + 1;
     }
     return depth;
+}
+
+bool linkMatches(const std::string& url, const std::string& pattern)
+{
+    return matchFrom(url, 0, pattern, 0);
+}
+
+std::string pageLink(const std::string& page, const std::string& pattern)
+{
+    for (size_t at = page.find("href="); at != std::string::npos; at = page.find("href=", at + 5))
+    {
+        const char quote = at + 5 < page.size() ? page[at + 5] : 0;
+        if (quote != '"' && quote != '\'')
+            continue;
+        const size_t end = page.find(quote, at + 6);
+        if (end == std::string::npos)
+            break;
+        std::string link = page.substr(at + 6, end - at - 6);
+        for (size_t amp = link.find("&amp;"); amp != std::string::npos; amp = link.find("&amp;", amp + 1))
+            link.erase(amp + 1, 4);
+        if (linkMatches(link, pattern))
+            return link;
+    }
+    return std::string();
 }
 
 bool freeSpace(const std::string& folder, uint64_t* bytes)
@@ -88,6 +136,7 @@ struct ModDownloads::Job
 {
     std::string gameFolder;
     std::string caFile;
+    bool plainHttp = false;
     std::string name;
     const modreq::Setting* setting = nullptr;
     mods::Download download;
@@ -95,13 +144,14 @@ struct ModDownloads::Job
 
     std::atomic<bool> abort{ false };
     std::atomic<int> phase{ int(Phase::Download) };
-    std::atomic<uint64_t> downloaded{ 0 };
+    std::atomic<int> current{ 0 };      // the archive being fetched or unpacked
+    std::atomic<uint64_t> downloaded{ 0 };  // over all archives
     std::atomic<uint64_t> unpacked{ 0 };
     std::atomic<int> installed{ 0 };
     std::string error;                  // set before phase becomes Failed
     std::string detail;                 // for the log
 
-    std::string archive;
+    std::vector<std::string> archives;  // one download file per archive
     std::vector<std::string> folders;   // made by the job, outermost first
     std::vector<std::string> parts;
     std::vector<std::string> placed;
@@ -134,77 +184,141 @@ struct ModDownloads::Job
 
     bool check()
     {
-        if (download.archiveBytes == 0 || download.archiveSha256.size() != 64)
+        if (download.archives.empty())
             return fail("The mod's download is not set up correctly.");
-        for (const mods::FileLocation& file : download.files)
+        for (size_t i = 0; i < download.archives.size(); ++i)
         {
-            if (!unpack::safeName(file.from))
-                return fail("Unsafe archive path: " + file.from);
-            if (!unpack::safeName(file.to))
-                return fail("Unsafe install path: " + file.to);
-            if (folderDepth(file.to) - 1 > maxDepth)
-                return fail("Install path too deep for the Vita: " + file.to);
+            const mods::Archive& a = download.archives[i];
+            if (a.bytes == 0 || !lowerHex(a.sha256) || !allowed(a.url))
+                return fail("The mod's download is not set up correctly.", a.url);
+            for (size_t j = 0; j < i; ++j)
+                if (download.archives[j].sha256 == a.sha256)
+                    return fail("The mod's download is not set up correctly.", "the same archive twice");
+            for (const mods::FileLocation& file : a.files)
+            {
+                if (!unpack::safeName(file.from))
+                    return fail("Unsafe archive path: " + file.from);
+                if (!unpack::safeName(file.to))
+                    return fail("Unsafe install path: " + file.to);
+                if (folderDepth(file.to) - 1 > maxDepth)
+                    return fail("Install path too deep for the Vita: " + file.to);
+            }
         }
         return true;
     }
 
-    bool fetch()
+    bool hashMatches(const std::string& path, const std::string& wanted, bool* readError)
     {
-        archive = gameFolder + "/mod-" + download.archiveSha256.substr(0, 16) + ".download";
-        uint64_t have = 0;
-        if (fileSize(archive, &have) && have > download.archiveBytes)
-        {
-            remove(archive.c_str());
-            have = 0;
-        }
-        downloaded = have;
-        if (have < download.archiveBytes)
-        {
-            std::string why;
-            if (!net::start(caFile.empty() ? nullptr : caFile.c_str(), &why))
-            {
-                net::stop();
-                return fail("No network connection.", why);
-            }
-            net::Result result = net::Result::Failed;
-            for (int attempt = 0; attempt < Attempts && !abort.load(); ++attempt)
-            {
-                const uint64_t before = have;
-                result = net::download(download.url, archive, &have, download.archiveBytes, &abort, &downloaded, &why);
-                if (result != net::Result::Failed || have <= before)
-                    break;
-            }
-            net::stop();
-            if (result == net::Result::Cancelled || abort.load())
-                return false;
-            if (result != net::Result::Ok)
-                return fail("The download failed.", why);
-        }
-        if (have != download.archiveBytes)
-            return fail("The download has the wrong size.", std::to_string(have) + " bytes");
-        FILE* in = fopen(archive.c_str(), "rb");
+        *readError = true;
+        FILE* in = fopen(path.c_str(), "rb");
         char* block = static_cast<char*>(malloc(HashBytes));
         if (!in || !block)
         {
             if (in)
                 fclose(in);
             free(block);
-            return fail("Cannot read the download.");
+            return false;
         }
         pf::Sha256 hash;
         size_t n;
         while (!abort.load() && (n = fread(block, 1, HashBytes, in)) > 0)
             hash.update(reinterpret_cast<const uint8_t*>(block), n);
-        const bool readError = ferror(in) != 0;
+        *readError = ferror(in) != 0;
         fclose(in);
         free(block);
-        if (abort.load())
+        return !abort.load() && !*readError && hash.hex() == wanted;
+    }
+
+    bool allowed(const std::string& url) const
+    {
+        return url.compare(0, 8, "https://") == 0 || (plainHttp && url.compare(0, 7, "http://") == 0);
+    }
+
+    bool resolve(const mods::Archive& a, std::string* url)
+    {
+        *url = a.url;
+        if (a.link.empty())
+            return true;
+        std::string page, why;
+        const net::Result result = net::fetch(a.url, MaxPageBytes, &abort, &page, &why);
+        if (result == net::Result::Cancelled || abort.load())
             return false;
-        if (readError)
-            return fail("Cannot read the download.");
-        if (hash.hex() != download.archiveSha256)
-            return fail("The download is damaged (SHA-256 mismatch).");
+        if (result != net::Result::Ok)
+            return fail("The download page could not be loaded.", a.fileName() + ": " + why);
+        *url = pageLink(page, a.link);
+        if (url->empty() || !allowed(*url))
+            return fail(NoPageLink, a.fileName() + ": no href matches " + a.link);
+        pf::logInfo("mods: %s links to %s", a.url.c_str(), url->c_str());
         return true;
+    }
+
+    bool fetchOne(size_t index, uint64_t before, bool* netStarted)
+    {
+        const mods::Archive& a = download.archives[index];
+        const std::string file = a.fileName();
+        const std::string& path = archives[index];
+        current = int(index);
+        uint64_t have = 0;
+        if (fileSize(path, &have) && have > a.bytes)
+        {
+            remove(path.c_str());
+            have = 0;
+        }
+        downloaded = before + have;
+        if (have < a.bytes)
+        {
+            std::string why;
+            if (!*netStarted)
+            {
+                if (!net::start(caFile.empty() ? nullptr : caFile.c_str(), plainHttp, &why))
+                    return fail("No network connection.", why);
+                *netStarted = true;
+            }
+            std::string url;
+            if (!resolve(a, &url))
+                return false;
+            net::Result result = net::Result::Failed;
+            for (int attempt = 0; attempt < Attempts && !abort.load(); ++attempt)
+            {
+                const uint64_t start = have;
+                result = net::download(url, path, &have, a.bytes, &abort, before, &downloaded, &why);
+                if (result != net::Result::Failed || have <= start)
+                    break;
+            }
+            if (result == net::Result::Cancelled || abort.load())
+                return false;
+            if (result != net::Result::Ok)
+                return fail("The download failed.", file + ": " + why);
+        }
+        if (have != a.bytes)
+            return fail("The download has the wrong size.", file + ": " + std::to_string(have) + " bytes");
+        bool readError = false;
+        if (!hashMatches(path, a.sha256, &readError))
+        {
+            if (abort.load())
+                return false;
+            if (readError)
+                return fail("Cannot read the download.", file);
+            return fail("The download is damaged (SHA-256 mismatch).", file);
+        }
+        return true;
+    }
+
+    bool fetch()
+    {
+        for (const mods::Archive& a : download.archives)
+            archives.push_back(gameFolder + "/mod-" + a.sha256.substr(0, 16) + ".download");
+        bool netStarted = false;
+        bool ok = true;
+        uint64_t before = 0;
+        for (size_t i = 0; ok && i < download.archives.size(); ++i)
+        {
+            ok = fetchOne(i, before, &netStarted);
+            before += download.archives[i].bytes;
+        }
+        if (netStarted)
+            net::stop();
+        return ok;
     }
 
     void makeFolders(const std::string& path)
@@ -220,46 +334,59 @@ struct ModDownloads::Job
     bool unpackFiles()
     {
         phase = int(Phase::Unpack);
-        std::vector<unpack::Entry> entries;
-        for (const mods::FileLocation& file : download.files)
+        for (size_t i = 0; i < download.archives.size(); ++i)
         {
-            makeFolders(target(file));
-            parts.push_back(target(file) + ".part");
-            entries.push_back(unpack::Entry{ file.from, parts.back(), file.bytes });
+            current = int(i);
+            std::vector<unpack::Entry> entries;
+            for (const mods::FileLocation& file : download.archives[i].files)
+            {
+                makeFolders(target(file));
+                parts.push_back(target(file) + ".part");
+                entries.push_back(unpack::Entry{ file.from, parts.back(), file.bytes });
+            }
+            std::string why;
+            if (!unpack::extract(archives[i], entries, abort, &unpacked, &why))
+                return fail(why, download.archives[i].fileName());
+            if (abort.load())
+                return false;
         }
-        std::string why;
-        if (!unpack::extract(archive, entries, abort, &unpacked, &why))
-            return fail(why);
-        return !abort.load();
+        return true;
     }
 
     bool install()
     {
         phase = int(Phase::Install);
-        for (const mods::FileLocation& file : download.files)
-        {
-            if (abort.load())
-                return false;
-            const std::string path = target(file);
-            uint64_t bytes = 0;
-            if (fileSize(path, &bytes))
+        for (const mods::Archive& a : download.archives)
+            for (const mods::FileLocation& file : a.files)
             {
-                const std::string old = path + ".old";
-                remove(old.c_str());
-                if (rename(path.c_str(), old.c_str()) != 0)
-                    return fail("Cannot replace " + file.to);
-                backups.push_back(path);
+                if (abort.load())
+                    return false;
+                const std::string path = target(file);
+                uint64_t bytes = 0;
+                if (fileSize(path, &bytes))
+                {
+                    const std::string old = path + ".old";
+                    remove(old.c_str());
+                    if (rename(path.c_str(), old.c_str()) != 0)
+                        return fail("Cannot replace " + file.to);
+                    backups.push_back(path);
+                }
+                if (rename((path + ".part").c_str(), path.c_str()) != 0)
+                    return fail("Cannot install " + file.to);
+                placed.push_back(path);
+                if (!fileSize(path, &bytes) || bytes != file.bytes)
+                    return fail("Wrong size after installing " + file.to);
+                ++installed;
             }
-            if (rename((path + ".part").c_str(), path.c_str()) != 0)
-                return fail("Cannot install " + file.to);
-            placed.push_back(path);
-            if (!fileSize(path, &bytes) || bytes != file.bytes)
-                return fail("Wrong size after installing " + file.to);
-            ++installed;
-        }
         if (setting && !setting->requirementsMet(gameFolder))
             return fail("The installed files do not meet the mod's requirements.");
         return !abort.load();
+    }
+
+    void removeArchives()
+    {
+        for (const std::string& path : archives)
+            remove(path.c_str());
     }
 
     void undo()
@@ -270,8 +397,7 @@ struct ModDownloads::Job
             remove(it->c_str());
         for (const std::string& path : backups)
             rename((path + ".old").c_str(), path.c_str());
-        if (!archive.empty())
-            remove(archive.c_str());
+        removeArchives();
         for (auto it = folders.rbegin(); it != folders.rend(); ++it)
             rmdir(it->c_str());
     }
@@ -282,7 +408,7 @@ struct ModDownloads::Job
         {
             for (const std::string& path : backups)
                 remove((path + ".old").c_str());
-            remove(archive.c_str());
+            removeArchives();
             phase = int(Phase::Done);
             return;
         }
@@ -342,13 +468,15 @@ bool ModDownloads::start(int id, std::string* error)
     m_job = new Job;
     m_job->gameFolder = m_options.gameFolder;
     m_job->caFile = m_options.caFile;
+    m_job->plainHttp = m_options.plainHttp;
     m_job->name = source.mod;
     m_job->setting = &mods::def(mod);
     m_job->download = source.download;
     m_job->maxDepth = m_options.maxFolderDepth - folderDepth(m_options.gameFolder);
     m_shown = 0.0f;
-    pf::logInfo("mods: fetching the files for %s from %s (%llu bytes)", source.mod, source.download.url.c_str(),
-                (unsigned long long)source.download.archiveBytes);
+    for (const mods::Archive& a : source.download.archives)
+        pf::logInfo("mods: fetching the files for %s from %s (%llu bytes)", source.mod, a.url.c_str(),
+                    (unsigned long long)a.bytes);
 #ifdef __vita__
     m_job->thread = sceKernelCreateThread("mods_download", Job::entry, 0x10000100, 512 * 1024, 0, 0, nullptr);
     if (m_job->thread < 0 || sceKernelStartThread(m_job->thread, sizeof(Job*), &m_job->self) < 0)
@@ -376,10 +504,13 @@ cfgui::ModFiles::Progress ModDownloads::progress()
         return p;
     const Job& job = *m_job;
     p.phase = Phase(job.phase.load());
-    p.total = job.download.archiveBytes;
+    p.total = job.download.archiveBytes();
     p.downloaded = std::min(job.downloaded.load(), p.total);
+    const size_t current = size_t(job.current.load());
+    if (current < job.download.archives.size())
+        p.file = job.download.archives[current].fileName();
     const uint64_t unpackBytes = job.download.installedBytes();
-    const size_t files = job.download.files.size();
+    const size_t files = job.download.fileCount();
     float fraction = 0.0f;
     switch (p.phase)
     {

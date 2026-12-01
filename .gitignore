@@ -15,6 +15,7 @@ param.sfo
 /sce_sys/game/
 
 # Original game binaries and data are never tracked
+/visibility/
 /binaries/
 /vita-data/
 *.exe

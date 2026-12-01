@@ -1,6 +1,10 @@
 // Start-up of the recompiled SPEED2.EXE: the folders, the checked executable loaded into the guest arena, the
 // display, the guest registry and file system, then the game's entry point.
 
+#include "visibility.h"
+#ifdef DEV_TOOLS
+#include "../dev/draw_objects.h"
+#endif
 #include "audio_cull.h"
 #include "audio_defer.h"
 #include "audio_mixer.h"
@@ -357,8 +361,12 @@ int main(int argc, char** argv)
         ug2::textures::configure(app);
         win32::memlog::configure(ug2::frontend::frameCounter);
         ug2::scenery::configure();
+        ug2::visibility::configure();
         ug2::offload::configure();
 #ifdef DEV_TOOLS
+        ug2::drawobj::configure();
+        if (ug2::drawobj::baking())
+            ug2::visibility::g_on = false;
         if (NFSU_DEV_BOOL("d3d_record_test", false))
             ug2::dev::recordTest();
 #endif

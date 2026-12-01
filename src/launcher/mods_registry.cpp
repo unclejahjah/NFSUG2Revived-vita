@@ -18,6 +18,52 @@ namespace ug2 { namespace mods {
 namespace
 {
 
+#ifdef DEV_SETTINGS
+const char* const BayviewName = "'Bayview's Best' Car Pack";
+const char* const BayviewIni = "scripts/NFSU2VitaBayviewsBest.ini";
+#define Bayview "Bayview's_Best_Car_Pack_v2.0.1/MODCARS/"
+
+// One car of the pack: on when its six files are there; the game never reads it.
+class BayviewCar : public modreq::Setting
+{
+public:
+    BayviewCar(const char* name, const char* car) : Setting(BayviewName, name, BayviewIni, "Cars", car)
+    {
+        codeDefault = "0";
+        shipped = "0";
+    }
+
+    bool requirementsMet(const std::string& gameFolder) const override
+    {
+        for (const std::string& file : files())
+            if (!fileExists(gameFolder + "/" + file))
+                return false;
+        return true;
+    }
+
+    std::string requirementsString(const std::string&) const override
+    {
+        const std::string car = key;
+        return "CARS/" + car + "/{GEOMETRY,TEXTURES,VINYLS,PARTS_ANIMATIONS}.BIN, scripts/CarSoundData/CarTypeMapping/" +
+               car + ".ini and scripts/UnlimiterData/" + car + ".ini must be in the game folder";
+    }
+
+private:
+    std::vector<std::string> files() const
+    {
+        const std::string car = key;
+        return { "CARS/" + car + "/GEOMETRY.BIN", "CARS/" + car + "/TEXTURES.BIN", "CARS/" + car + "/VINYLS.BIN",
+                 "CARS/" + car + "/PARTS_ANIMATIONS.BIN", "scripts/CarSoundData/CarTypeMapping/" + car + ".ini",
+                 "scripts/UnlimiterData/" + car + ".ini" };
+    }
+};
+
+const BayviewCar s_gs300("Lexus GS300", "GS300");
+const BayviewCar s_civic("Honda Civic Si EG6", "CIVICEG");
+const BayviewCar s_fx45("Infiniti FX45", "INFIFX45");
+const BayviewCar s_corvette("Chevrolet Corvette C5", "CORVETTEC5");
+#endif
+
 Source s_sources[SourceCount] =
 {
     {
@@ -91,7 +137,29 @@ Source s_sources[SourceCount] =
             { "Misc", "EnableMusic", "1", false },
             { "Misc", "AllowMultipleInstances", "0", false },
         },
-        {},
+        {   // ExtraOptions 5.1.0.1340 [Gameplay] UnlockRegionalCars: the EU cars of "Regional US and EU Cars REUP"
+            "EU Car Content",
+            "",
+            "MediaFire, via nfsmods.xyz",
+            {
+                {
+                    "https://www.mediafire.com/file/ayagoftrnkmuzrn/Regional_US_and_EU_Cars.zip/file",
+                    "https://download#.mediafire.com/*/ayagoftrnkmuzrn/*",
+                    "Regional_US_and_EU_Cars.zip",
+                    73056710, "3af185903b45cff153eb4ee7f333d50e9b122128082d54ae0597ee6ca28cb6e4",
+                    {
+                        { "CARS/CORSA/GEOMETRY.BIN", "CARS/CORSA/GEOMETRY.BIN", 7730192 },
+                        { "CARS/CORSA/TEXTURES.BIN", "CARS/CORSA/TEXTURES.BIN", 752384 },
+                        { "CARS/CORSA/VINYLS.BIN", "CARS/CORSA/VINYLS.BIN", 14542016 },
+                        { "CARS/CORSA/PARTS_ANIMATIONS.bin", "CARS/CORSA/PARTS_ANIMATIONS.bin", 32608 },
+                        { "CARS/PEUGOT106/GEOMETRY.BIN", "CARS/PEUGOT106/GEOMETRY.BIN", 7456896 },
+                        { "CARS/PEUGOT106/TEXTURES.BIN", "CARS/PEUGOT106/TEXTURES.BIN", 848128 },
+                        { "CARS/PEUGOT106/VINYLS.BIN", "CARS/PEUGOT106/VINYLS.BIN", 14280896 },
+                        { "CARS/PEUGOT106/PARTS_ANIMATIONS.bin", "CARS/PEUGOT106/PARTS_ANIMATIONS.bin", 32704 },
+                    },
+                },
+            },
+        },
     },
     {   // https://nfsmods.xyz/mod/2773, v1.1: no ini of its own, the port keeps the switch in novisrep::IniPath
         novisrep::Name,
@@ -103,7 +171,69 @@ Source s_sources[SourceCount] =
         },
         {},
     },
+#ifdef DEV_SETTINGS
+    {   // https://nfsmods.xyz/mod/5196, v2.0.1: no ini of its own, the port keeps the switches in BayviewIni
+        BayviewName,
+        "2.0.1",
+        "moses",
+        BayviewIni,
+        {
+            { "Cars", "GS300", "0", true },
+            { "Cars", "CIVICEG", "0", true },
+            { "Cars", "INFIFX45", "0", true },
+            { "Cars", "CORVETTEC5", "0", true },
+        },
+        {
+            "",
+            "moses",
+            "MediaFire, via nfsmods.xyz",
+            {
+                {
+                    "https://www.mediafire.com/file/iqhv5jt6bao263n/Bayview%2527s_Best_Car_Pack_v2.0.1.zip/file",
+                    "https://download#.mediafire.com/*/iqhv5jt6bao263n/*",
+                    "Bayview's_Best_Car_Pack_v2.0.1.zip",
+                    72213412, "07b7242fb69e0804c71b55a083d710844527989c4fd252363fb27e301e009724",
+                    {
+                        { Bayview "GS300/GS300/GEOMETRY.BIN", "CARS/GS300/GEOMETRY.BIN", 8030252 },
+                        { Bayview "GS300/GS300/TEXTURES.BIN", "CARS/GS300/TEXTURES.BIN", 374336 },
+                        { Bayview "GS300/GS300/VINYLS.BIN", "CARS/GS300/VINYLS.BIN", 16193664 },
+                        { Bayview "GS300/GS300/PARTS_ANIMATIONS.bin", "CARS/GS300/PARTS_ANIMATIONS.BIN", 38352 },
+                        { Bayview "GS300/CarSoundData/CarTypeMapping/GS300.ini", "scripts/CarSoundData/CarTypeMapping/GS300.ini", 38 },
+                        { Bayview "GS300/UnlimiterData/GS300.ini", "scripts/UnlimiterData/GS300.ini", 4051 },
+                        { Bayview "CIVICEG/CIVICEG/GEOMETRY.BIN", "CARS/CIVICEG/GEOMETRY.BIN", 6286908 },
+                        { Bayview "CIVICEG/CIVICEG/TEXTURES.BIN", "CARS/CIVICEG/TEXTURES.BIN", 643456 },
+                        { Bayview "CIVICEG/CIVICEG/VINYLS.BIN", "CARS/CIVICEG/VINYLS.BIN", 14964032 },
+                        { Bayview "CIVICEG/CIVICEG/PARTS_ANIMATIONS.bin", "CARS/CIVICEG/PARTS_ANIMATIONS.BIN", 32624 },
+                        { Bayview "CIVICEG/CarSoundData/CarTypeMapping/CIVICEG.ini", "scripts/CarSoundData/CarTypeMapping/CIVICEG.ini", 37 },
+                        { Bayview "CIVICEG/UnlimiterData/CIVICEG.ini", "scripts/UnlimiterData/CIVICEG.ini", 4051 },
+                        { Bayview "FX45/INFIFX45/GEOMETRY.BIN", "CARS/INFIFX45/GEOMETRY.BIN", 2834384 },
+                        { Bayview "FX45/INFIFX45/TEXTURES.BIN", "CARS/INFIFX45/TEXTURES.BIN", 442240 },
+                        { Bayview "FX45/INFIFX45/VINYLS.BIN", "CARS/INFIFX45/VINYLS.BIN", 14445632 },
+                        { Bayview "FX45/INFIFX45/PARTS_ANIMATIONS.bin", "CARS/INFIFX45/PARTS_ANIMATIONS.BIN", 19488 },
+                        { Bayview "FX45/CarSoundData/CarTypeMapping/INFIFX45.ini", "scripts/CarSoundData/CarTypeMapping/INFIFX45.ini", 38 },
+                        { Bayview "FX45/UnlimiterData/INFIFX45.ini", "scripts/UnlimiterData/INFIFX45.ini", 4051 },
+                        { Bayview "CORVETTEC5/CORVETTEC5/GEOMETRY.BIN", "CARS/CORVETTEC5/GEOMETRY.BIN", 8857840 },
+                        { Bayview "CORVETTEC5/CORVETTEC5/TEXTURES.BIN", "CARS/CORVETTEC5/TEXTURES.BIN", 700672 },
+                        { Bayview "CORVETTEC5/CORVETTEC5/VINYLS.BIN", "CARS/CORVETTEC5/VINYLS.BIN", 15962752 },
+                        { Bayview "CORVETTEC5/CORVETTEC5/PARTS_ANIMATIONS.bin", "CARS/CORVETTEC5/PARTS_ANIMATIONS.BIN", 32608 },
+                        { Bayview "CORVETTEC5/scripts/CarSoundData/CarTypeMapping/CORVETTEC5.ini", "scripts/CarSoundData/CarTypeMapping/CORVETTEC5.ini", 38 },
+                        { Bayview "CORVETTEC5/UnlimiterData/CORVETTEC5.ini", "scripts/UnlimiterData/CORVETTEC5.ini", 4278 },
+                    },
+                },
+            },
+        },
+    },
+#endif
 };
+
+#ifdef DEV_SETTINGS
+#undef Bayview
+const char* const BayviewDescription = "This pack currently has the following cars: Lexus GS300, Honda Civic Si (EG6), "
+                                       "Infiniti FX45 [SUV], Chevrolet Corvette (C5). All of the cars in this mod are "
+                                       "hand modelled by me";
+const char* const BayviewNote = "Experiment: tests the download only; the cars do not appear in the game yet.";
+const char* const BayviewComment = "1 when the car's files are installed";
+#endif
 
 
 #define EXOPTS(id, description, comment, overlap) { ExtraOptions, modreq::id, description, comment, { overlap } }
@@ -177,6 +307,12 @@ const Mod s_mods[Count] =
         "1 fixes the visual rating by game stage and removes its meter, 0 keeps the game's",
         { "visual_rating" },
     },
+#ifdef DEV_SETTINGS
+    { BayviewsBest, modreq::SettingCount, BayviewDescription, BayviewComment, { "bayview_cars" }, &s_gs300, BayviewNote },
+    { BayviewsBest, modreq::SettingCount, BayviewDescription, BayviewComment, { "bayview_cars" }, &s_civic, BayviewNote },
+    { BayviewsBest, modreq::SettingCount, BayviewDescription, BayviewComment, { "bayview_cars" }, &s_fx45, BayviewNote },
+    { BayviewsBest, modreq::SettingCount, BayviewDescription, BayviewComment, { "bayview_cars" }, &s_corvette, BayviewNote },
+#endif
 };
 
 #undef EXOPTS
@@ -226,12 +362,47 @@ void setDownload(SourceId id, const Download& download)
     s_sources[id].download = download;
 }
 
+std::string Archive::fileName() const
+{
+    if (!name.empty())
+        return name;
+    const size_t slash = url.rfind('/');
+    return slash == std::string::npos ? url : url.substr(slash + 1);
+}
+
+uint64_t Download::archiveBytes() const
+{
+    uint64_t total = 0;
+    for (const Archive& archive : archives)
+        total += archive.bytes;
+    return total;
+}
+
 uint64_t Download::installedBytes() const
 {
     uint64_t total = 0;
-    for (const FileLocation& file : files)
-        total += file.bytes;
+    for (const Archive& archive : archives)
+        for (const FileLocation& file : archive.files)
+            total += file.bytes;
     return total;
+}
+
+size_t Download::fileCount() const
+{
+    size_t count = 0;
+    for (const Archive& archive : archives)
+        count += archive.files.size();
+    return count;
+}
+
+bool Source::downloadable() const
+{
+    if (download.archives.empty())
+        return false;
+    for (const Archive& archive : download.archives)
+        if (archive.url.empty() || archive.files.empty())
+            return false;
+    return true;
 }
 
 std::string fileName(const Source& source)

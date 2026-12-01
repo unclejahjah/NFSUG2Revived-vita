@@ -746,7 +746,10 @@ void Configurator::drawProgress(Painter& p) const
     p.darken();
     const int x = (Width - PopupWidth) / 2, y = (Height - PopupHeight) / 2;
     p.roundRect(x, y, PopupWidth, PopupHeight, 16, Panel);
-    p.centred(y + 28, "Files for " + m_mods[m_download].view.downloadName, White, FontNormal);
+    const ModView& view = m_mods[m_download].view;
+    p.centred(y + 28, "Files for " + view.downloadName, White, FontNormal);
+    if (!view.downloadFrom.empty())
+        p.centred(y + 52, "Files from " + view.downloadFrom, Grey, FontSmall);
     const int barX = x + 40, barY = y + 78, barW = PopupWidth - 80, barH = 16;
     p.roundRect(barX, barY, barW, barH, barH / 2.0f, Rule);
     const float fraction = std::min(1.0f, std::max(0.0f, m_progress.fraction));

@@ -3,7 +3,9 @@
 
 #include "padbind.h"
 #include "carfilter.h"
+#include "decalcolor.h"
 #include "hud_touch.h"
+#include "nitrogas.h"
 #include "pad_defaults.h"
 #include "controlslink.h"
 #include "controlsshell.h"
@@ -240,6 +242,7 @@ void program(win32::WinApplication* app, x86::CPU& cpu)
 {
     controlslink::frame();
     headlightsFrame();
+    nitrogas::frame(app, cpu);
     if (s_log)
         logCar();
     const bool driving = rc::ld32(InputMap) != 1;
@@ -344,6 +347,8 @@ void configure(win32::WinApplication& app)
     psprompt::configure(app);
     psbar::install();
     carfilter::install();
+    decalcolor::install(app);
+    nitrogas::install(app);
     controlsshell::configure(app);
     const char* script = NFSU_DEV_STRING("pad_script", "");
     NFSU_DEV_SET(s_scripted, *script && s_script.load(script));

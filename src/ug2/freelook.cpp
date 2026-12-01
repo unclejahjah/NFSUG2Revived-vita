@@ -4,6 +4,9 @@
 #include "freelook.h"
 #include "freelook_math.h"
 #include "frontend.h"
+#ifdef DEV_TOOLS
+#include "../dev/draw_objects.h"
+#endif
 
 #include <lib/controls.h>
 #include <lib/gamepad.h>
@@ -175,6 +178,15 @@ void update(reg32 camera)
         return;
     }
     const fm::Race race = { rc::ld32(camera + MoverType) == 1, rc::ld8(ReplayState) != 0 };
+#ifdef DEV_TOOLS
+    if (drawobj::baking() && race.chaseCamera && !race.replay)
+    {
+        setLive(true, camera, "visibility bake");
+        s.on = true;
+        s.yaw = drawobj::bakeYaw(frame);
+        return;
+    }
+#endif
     if (!fm::live(race))
     {
         const char* why = !race.chaseCamera ? "not the race chase camera" : race.replay ? "replay"
