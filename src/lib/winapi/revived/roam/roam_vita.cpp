@@ -36,6 +36,7 @@ extern "C"
 #include <cstdarg>
 #include <platform/sync.h>
 #include <cstdio>
+#include <sys/stat.h>
 #include <cstdlib>
 #include <cstring>
 #include <strings.h>
@@ -1017,6 +1018,33 @@ void roam_vita_cover(const char* lines)
 int roam_vita_audio_muted(void)
 {
     return __atomic_load_n(&s_coverMuted, __ATOMIC_RELAXED);
+}
+
+// roam_game.c build_ride_in: whether the game folder has a car type's folder (CARS/<name>/GEOMETRY.BIN and
+// TEXTURES.BIN, what the car loader reads first), so another player's car of a type this install lacks (the European
+// Corsa or Peugeot 106 on a US game folder) is shown as a stand-in instead of loading files that are not there.
+// Asked once per type (the 46 of CarTypeInfo; the folder does not change while the game runs).
+extern "C" int roam_car_files_here(uint32_t type, const char* name)
+{
+    static int8_t s_known[64];  // 0 not asked yet, 1 there, -1 missing
+    if (!name || !*name || strlen(name) > 32 || strchr(name, '\\') || strchr(name, '/') || strstr(name, ".."))
+        return 1;
+    if (type < sizeof(s_known) && s_known[type])
+        return s_known[type] > 0;
+    int here = 1;
+    for (const char* file : { "GEOMETRY.BIN", "TEXTURES.BIN" })
+    {
+        char win[64], path[512];
+        struct stat st;
+        snprintf(win, sizeof(win), "CARS\\%s\\%s", name, file);
+        if (!roam_vita_game_path(win, path, sizeof(path)) || stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+            here = 0;
+    }
+    if (type < sizeof(s_known))
+        s_known[type] = here ? 1 : -1;
+    if (!here)
+        pf::logInfo("roam: no CARS/%s folder here: other players' %s cars are shown as a stock car", name, name);
+    return here;
 }
 
 // mod packs (runtime/modpacks.c): none on the Vita, every part is the game's own
