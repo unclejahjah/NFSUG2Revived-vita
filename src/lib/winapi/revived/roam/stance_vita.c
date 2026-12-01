@@ -7,6 +7,8 @@
  * (roam_core.c RC_EXT_STANCE), and nfsu2.xyz's players' per car stances show on their cars here too.  While the Body
  * Shop or the page is open the front end's car is drawn with its stance (stance_fe_preview); elsewhere in the front end
  * (the main menu, the garage) a car of ours shown is drawn with its own (fe_car).
+ * The same page's Hood row takes a car's hood off (kind-5 entries beside the stances; the drawing at the end): its engine
+ * shows, here and on the other players' screens in free roam.
  *
  * The game (v1.2 NA), in the car's drawing 0x620AE0 (thiscall render info, 12 arguments, ret 0x30):
  *   - Front camber: the angle is int(7.0 [0x7A6754] * f * 65536) / 360, f = [0x7A6750] when that is not 0 (a tweak,
@@ -86,7 +88,14 @@ int roam_host_profile_file(const char *profile, const char *file, char *out, int
 /* ok: its car checked (its parts as when it was saved, as the browser checks a car's stance at a profile's load) */
 typedef struct { uint32_t handle, type; StanceV v; uint64_t fp; int ok; } Entry;
 static struct { Entry e[STANCE_CARS]; int n; char name[33]; int loaded; } g_cars;   /* the profile's of name */
-static struct { int open; uint32_t handle, type; StanceV v; float game_fc; } M;    /* the page's car, while open */
+static struct { int open; uint32_t handle, type; StanceV v; float game_fc; int nohood; } M;    /* the page's car, while open */
+/* a car's look past its stance (the page's Hood row): kind-5 entries in the same MODPARTS.DAT {handle, car type, flags
+ * (LOOK_NOHOOD: its hood off), 0, 0, the car's fingerprint (2 words), 5}; the browser's modpacks.c keeps a kind it does
+ * not know as it is.  Only cars with a flag set have one. */
+#define LOOK_KIND       5u
+#define LOOK_NOHOOD     1u
+typedef struct { uint32_t handle, type, flags; uint64_t fp; int ok; } Look;
+static struct { Look e[STANCE_CARS]; int n; } g_looks;
 
 static uint32_t driven(void){ return MR32(G_GAMEMODE) == 1u ? MR32(G_CAREER_CAR) : MR32(G_QR_CAR); }
 static uint32_t record(uint32_t h){
@@ -149,13 +158,19 @@ static int mp_read(const char *path, int *n, uint32_t *count, uint32_t head[8]){
 }
 /* the profile's cars' stances from its MODPARTS.DAT (none without) */
 static void load_profile(const char *name){
-    g_cars.n = 0; g_cars.loaded = 1;
+    g_cars.n = 0; g_cars.loaded = 1; g_looks.n = 0;
     snprintf(g_cars.name, sizeof g_cars.name, "%s", name);
     char path[512]; uint32_t count, head[8]; int n = 0;
     if (!mp_path(name, path, (int)sizeof path)){ fprintf(stderr, "[stance] profile %s: no save folder\n", name); return; }
     int r = mp_read(path, &n, &count, head);
     for (int i = 0; i < n && g_cars.n < STANCE_CARS; i++){
         const uint32_t *w = g_w[i];
+        if (w[7] == LOOK_KIND && w[0] && (w[2] & LOOK_NOHOOD) && g_looks.n < STANCE_CARS){
+            Look *l = &g_looks.e[g_looks.n++];
+            memset(l, 0, sizeof *l);
+            l->handle = w[0]; l->type = w[1]; l->flags = w[2] & LOOK_NOHOOD; l->fp = (uint64_t)w[5] | (uint64_t)w[6] << 32;
+            continue;
+        }
         if (w[7] != STANCE_KIND || !w[0] || w[4] > 0xffffu) continue;
         Entry *e = &g_cars.e[g_cars.n];
         memset(e, 0, sizeof *e);
@@ -165,20 +180,22 @@ static void load_profile(const char *name){
         e->fp = (uint64_t)w[5] | (uint64_t)w[6] << 32;
         if (stance_ok(&e->v)) g_cars.n++;
     }
-    fprintf(stderr, "[stance] profile %s: %s %s, %d car%s with a stance of its own\n", name, path,
-            r > 0 ? "read" : r < 0 ? "NOT one we read (left as it is)" : "not there", g_cars.n, g_cars.n == 1 ? "" : "s");
+    fprintf(stderr, "[stance] profile %s: %s %s, %d car%s with a stance of its own, %d with the hood off\n", name, path,
+            r > 0 ? "read" : r < 0 ? "NOT one we read (left as it is)" : "not there", g_cars.n, g_cars.n == 1 ? "" : "s", g_looks.n);
 }
 /* the car record of entry e if it is that car: of its car type, and checked once against the fingerprint it was saved
  * with (its parts changed since: another car of that handle, or one changed elsewhere; its stance waits as it is) */
-static uint32_t entry_car(Entry *e){
-    uint32_t r = record(e->handle);
-    if (!r || MR32(r + R_TYPE) != e->type || !guest_ok(r, R_PARTS + 0xcu + 4u * N_SLOTS)) return 0;
-    if (!e->ok){
-        if (car_fp(r) != e->fp) return 0;
-        e->ok = 1;
+static uint32_t checked_car(uint32_t handle, uint32_t type, uint64_t fp, int *ok){
+    uint32_t r = record(handle);
+    if (!r || MR32(r + R_TYPE) != type || !guest_ok(r, R_PARTS + 0xcu + 4u * N_SLOTS)) return 0;
+    if (!*ok){
+        if (car_fp(r) != fp) return 0;
+        *ok = 1;
     }
     return r;
 }
+static uint32_t entry_car(Entry *e){ return checked_car(e->handle, e->type, e->fp, &e->ok); }
+static uint32_t look_car(Look *l){ return checked_car(l->handle, l->type, l->fp, &l->ok); }
 /* the profile's MODPARTS.DAT again: its other entries as they were (mod parts, a later page's kinds), each stance of a
  * car of ours as it is now (its fingerprint now), those of cars not here as they were */
 static void save_profile(const char *why){
@@ -196,6 +213,11 @@ static void save_profile(const char *why){
             for (int k = 0; k < g_cars.n; k++) if (g_cars.e[k].handle == w[0]) mine_now = 1;
             if (mine_now || record(w[0])) continue;      /* ours now, or a car here with none (set back to the game's) */
         }
+        if (w[7] == LOOK_KIND){                          /* (the same for the hood's) */
+            int mine_now = 0;
+            for (int k = 0; k < g_looks.n; k++) if (g_looks.e[k].handle == w[0]) mine_now = 1;
+            if (mine_now || record(w[0])) continue;
+        }
         memcpy(out[m++], w, sizeof out[0]);
     }
     for (int k = 0; k < g_cars.n && m < MP_MAX; k++){
@@ -208,6 +230,16 @@ static void save_profile(const char *why){
         w[3] = (uint16_t)e->v.fo | (uint32_t)(uint16_t)e->v.ro << 16;
         w[4] = e->v.tw; w[5] = (uint32_t)e->fp; w[6] = (uint32_t)(e->fp >> 32); w[7] = STANCE_KIND;
         ours++;
+    }
+    int looks = 0;
+    for (int k = 0; k < g_looks.n && m < MP_MAX; k++){
+        Look *l = &g_looks.e[k];
+        uint32_t c = look_car(l);
+        if (c) l->fp = car_fp(c);
+        uint32_t *w = out[m++];
+        w[0] = l->handle; w[1] = l->type; w[2] = l->flags; w[3] = 0; w[4] = 0;
+        w[5] = (uint32_t)l->fp; w[6] = (uint32_t)(l->fp >> 32); w[7] = LOOK_KIND;
+        ours++; looks++;
     }
     if (!m && r == 0) return;                              /* (nothing to keep and no file: none made) */
     count++;
@@ -222,8 +254,9 @@ static void save_profile(const char *why){
     /* (the Vita renames over no file: the old one goes first) */
     if (ok && rename(part, path) != 0){ remove(path); ok = rename(part, path) == 0; }
     if (!ok) remove(part);
-    fprintf(stderr, "[stance] %s (%s): %d car%s' stance%s, %d other entr%s: %s\n", path, why, ours, ours == 1 ? "" : "s",
-            ours == 1 ? "" : "s", m - ours, m - ours == 1 ? "y" : "ies", ok ? "written" : "the write FAILED");
+    fprintf(stderr, "[stance] %s (%s): %d car%s' stance%s, %d hood%s off, %d other entr%s: %s\n", path, why, ours - looks,
+            ours - looks == 1 ? "" : "s", ours - looks == 1 ? "" : "s", looks, looks == 1 ? "" : "s", m - ours,
+            m - ours == 1 ? "y" : "ies", ok ? "written" : "the write FAILED");
 }
 /* the cars of the profile now */
 static void cars_now(void){
@@ -236,10 +269,22 @@ static Entry *entry(uint32_t h){
     for (int i = 0; i < g_cars.n; i++) if (g_cars.e[i].handle == h) return &g_cars.e[i];
     return 0;
 }
+static Look *look(uint32_t h){
+    if (!h) return 0;
+    cars_now();
+    for (int i = 0; i < g_looks.n; i++) if (g_looks.e[i].handle == h) return &g_looks.e[i];
+    return 0;
+}
+/* car h has its hood off (the page's Hood row), as saved: that car as it was then */
+static int look_nohood(uint32_t h){
+    Look *l = look(h);
+    return l && (l->flags & LOOK_NOHOOD) && look_car(l);
+}
+
 /* the game has written a save file (menu_entry.cpp): the cars' fingerprints as they are now in MODPARTS.DAT, as the
  * browser writes it with each save of the profile */
 void stance_saved(void){
-    if (g_cars.loaded && g_cars.n) save_profile("the game saved");
+    if (g_cars.loaded && (g_cars.n || g_looks.n)) save_profile("the game saved");
 }
 
 /* the .ini's Stance, read again now and then (Vita Settings may change it) */
@@ -314,9 +359,11 @@ void stance_menu_open(void){
     int own = e && entry_car(e);
     if (own) M.v = e->v;
     else { memset(&M.v, 0, sizeof M.v); M.v.fc = (int16_t)lroundf(M.game_fc * 10); M.v.tw = 100; }
+    M.nohood = look_nohood(M.handle);
     M.open = 1;
-    fprintf(stderr, "[stance] profile %s, the car %08x (type %08x): camber %d/%d, offset %d/%d mm, tires %u %% (%s)\n",
-            g_cars.name, M.handle, M.type, M.v.fc, M.v.rc, M.v.fo, M.v.ro, M.v.tw, own ? "its own" : "the game's");
+    fprintf(stderr, "[stance] profile %s, the car %08x (type %08x): camber %d/%d, offset %d/%d mm, tires %u %% (%s), hood %s\n",
+            g_cars.name, M.handle, M.type, M.v.fc, M.v.rc, M.v.fo, M.v.ro, M.v.tw, own ? "its own" : "the game's",
+            M.nohood ? "off" : "on");
 }
 /* ... and closes: the car keeps the values, or none of its own when they are the game's look */
 void stance_menu_close(void){
@@ -333,8 +380,16 @@ void stance_menu_close(void){
         uint32_t r = record(M.handle);
         if (e){ e->handle = M.handle; e->type = M.type; e->v = M.v; e->fp = car_fp(r); e->ok = 1; }
     }
+    Look *l = look(M.handle);
+    if (!M.nohood){
+        if (l){ int i = (int)(l - g_looks.e); memmove(l, l + 1, sizeof *l * (size_t)(g_looks.n - 1 - i)); g_looks.n--; }
+    } else {
+        if (!l && g_looks.n < STANCE_CARS) l = &g_looks.e[g_looks.n++];
+        if (l){ l->handle = M.handle; l->type = M.type; l->flags = LOOK_NOHOOD; l->fp = car_fp(record(M.handle)); l->ok = 1; }
+    }
     save_profile("the Stance page closed");
-    fprintf(stderr, "[stance] the car %08x: %s\n", M.handle, same ? "the game's stance" : "a stance of its own");
+    fprintf(stderr, "[stance] the car %08x: %s, hood %s\n", M.handle, same ? "the game's stance" : "a stance of its own",
+            M.nohood ? "off" : "on");
 }
 /* a row's value as text (the .ini's units: degrees, mm, per cent), and a new one */
 static int16_t *field(const char *key, int *tenths){
@@ -347,6 +402,7 @@ static int16_t *field(const char *key, int *tenths){
     return 0;
 }
 int stance_menu_get(const char *key, char *out, int n){
+    if (!strcmp(key, "Hood") && n > 1){ snprintf(out, (size_t)n, "%d", M.nohood); return 1; }
     int t; int16_t *v = field(key, &t);
     if (!v || n <= 0) return 0;
     if (t) snprintf(out, (size_t)n, "%g", *v * 0.1);
@@ -354,6 +410,7 @@ int stance_menu_get(const char *key, char *out, int n){
     return 1;
 }
 void stance_menu_set(const char *key, const char *value){
+    if (!strcmp(key, "Hood")){ if (value) M.nohood = value[0] == '1'; return; }
     int t; int16_t *v = field(key, &t);
     if (!v || !value) return;
     float x = strtof(value, 0);
@@ -459,4 +516,100 @@ void stance_draw_end(void){
         if (!D.mx[k]) continue;
         for (int j = 0; j < 12; j++) MRF32(D.mx[k] + 4u * (uint32_t)j) = D.keep_mx[k][j];
     }
+}
+
+/* ---- the hood off (the page's Hood row) --------------------------------------------------------------------------
+ * The car's drawing 0x620AE0 draws each ride slot's models from the render info's table (+0x17A8: 63 slots x 2 rows
+ * x 4 LODs), and a slot with none is skipped.  The hood is three slots, the part animations' part 0 (GLOBALB's table
+ * 0x34608, by slot and row): 9 HOOD, 25 HOOD_UNDER and 52 DECAL_HOOD.  The engine (slot 13, <CAR>_KIT00_ENGINE_A ...)
+ * is drawn only while the hood is open (0x6304C4: the hood's state from 0x433CD0 not closed), lit by how far it is
+ * open (0x434610 at 0x620BEA, 0x6304DD): the cover shoot's and the show-off's open hood.
+ * So a car with its hood off is drawn with those three slots' models out of the table for the call (put back after:
+ * the ride and the save keep the hood part, the Body Shop's hoods are as before), and with its hood open as far as
+ * it goes, part 0 answered by our natives of 0x433CD0 and 0x434610 (src/ug2/showoff_hooks.cpp) while hood_open_forced:
+ * the engine shows, lit as the car.  Without a bank of part animations for the car type (a race, the front end) the
+ * game's 0x434610 would read through none: ours answers without one.
+ * Other players: roam_game.c leaves those three slots out of our car's record and sends the hood open (RC_OPEN_HOOD),
+ * so every game on nfsu2.xyz (the PC plugin, the browser, the Vita) builds our car with no hood part and opens its
+ * hood: no code of theirs needed.  Here a friend's car whose ride has no hood part (slot 9 empty) but an engine model
+ * is drawn the same way, with or without its open bit. */
+#define RI_MODELS      0x17a8u        /* render info: eModel* [63 slots][2 rows][4 LODs] */
+#define RIDE_SLOT(s)   (0x590u + 4u * (s))
+static const uint32_t k_hood_slots[3] = { 9u, 25u, 52u };
+#define ENGINE_SLOT    13u
+static struct { int on; uint32_t ri; int hid; uint32_t keep[3][8]; } H;
+static int g_hood_forced;
+
+/* the player's car with its hood off: the page's value while it is open, else the car driven's */
+static int nohood_mine(void){ return M.open ? M.nohood : look_nohood(driven()); }
+/* the front end's car of ride `ride` (the main menu, the garage): one of ours of that car type with its hood off */
+static int nohood_fe(uint32_t ride){
+    if (!guest_ok(ride, 4u)) return 0;
+    uint32_t type = MR32(ride), hs[3] = { driven(), MR32(G_CAREER_CAR), MR32(G_QR_CAR) };
+    for (int i = 0; i < 3; i++){
+        Look *l = look(hs[i]);
+        uint32_t r = l && (l->flags & LOOK_NOHOOD) ? look_car(l) : 0;
+        if (r && (MR32(r + R_TYPE) == type || MR32(r + R_PARTS + 8u) == type)) return 1;
+    }
+    return 0;
+}
+/* roam_game.c: our car's record and state for the others (its hood slots left out, its hood sent open) */
+int nohood_wire_mine(void){ return nohood_mine(); }
+/* roam_probe.cpp's texture list (0x631E20): ride is the player's car with its hood off, so its engine's texture is
+ * on its list (the game names none: it never opens a hood out in a race) */
+int nohood_ride_mine(uint32_t ride){
+    if (!guest_ok(ride, 4u) || !nohood_mine()) return 0;
+    uint32_t r = record(driven());
+    return r && (MR32(r + R_TYPE) == MR32(ride) || MR32(r + R_PARTS + 8u) == MR32(ride));
+}
+/* src/ug2/showoff_hooks.cpp's natives: the drawn car's hood is open, part 0 of 0x433CD0 and 0x434610 */
+int hood_open_forced(void){ return g_hood_forced; }
+
+/* the hood off for the car of render info ri as drawn now: 1 ours (the hood's models out for the call), 2 a car with
+ * no hood part (a friend's: only the engine shown), 0 the game's */
+static int hood_off_drawn(uint32_t ri){
+    uint32_t car = guest_rd32(ri + RI_CAR), ride = guest_rd32(ri + RI_RIDE);
+    if (MR32(G_FLOW) != 6u){
+        /* the front end: the Car Shop's page (the Body Shop's part lists show the hood, to pick one), else a car of
+         * ours shown (the main menu, the garage) */
+        if (g_fe_preview) return M.open && M.nohood;
+        return nohood_fe(ride);
+    }
+    if (!car) return 0;
+    if (car == guest_rd32(guest_rd32(SPLIT_PLAYERS_INDEX) + PL_CAR) && nohood_mine()) return 1;
+    if (guest_ok(ride, RIDE_SLOT(ENGINE_SLOT) + 4u) && !MR32(ride + RIDE_SLOT(9u)) && MR32(ride + RIDE_SLOT(ENGINE_SLOT))
+        && MR32(ri + RI_MODELS + 32u * ENGINE_SLOT))
+        return 2;
+    return 0;
+}
+void hood_draw_begin(CPU *c){
+    H.on = 0; H.hid = 0;
+    uint32_t ri = c->ecx;
+    if (!guest_ok(ri, RI_MODELS + 63u * 32u)) return;
+    int how = hood_off_drawn(ri);
+    if (!how) return;
+    H.on = 1; H.ri = ri;
+    if (how == 1){
+        H.hid = 1;
+        for (int s = 0; s < 3; s++)
+            for (uint32_t k = 0; k < 8u; k++){
+                uint32_t a = ri + RI_MODELS + 32u * k_hood_slots[s] + 4u * k;
+                H.keep[s][k] = MR32(a); MR32(a) = 0;
+            }
+    }
+    g_hood_forced = 1;
+    static uint32_t said_ri; static int said_how;
+    if (ri != said_ri || how != said_how){
+        said_ri = ri; said_how = how;
+        fprintf(stderr, "[hood] f=%ld render info %08x: %s, engine model %s\n", autotest_frame(), ri,
+                how == 1 ? "our car, its hood off" : "no hood part (another player's)",
+                MR32(ri + RI_MODELS + 32u * ENGINE_SLOT) ? "there" : "NONE");
+    }
+}
+void hood_draw_end(void){
+    if (!H.on) return;
+    if (H.hid)
+        for (int s = 0; s < 3; s++)
+            for (uint32_t k = 0; k < 8u; k++) MR32(H.ri + RI_MODELS + 32u * k_hood_slots[s] + 4u * k) = H.keep[s][k];
+    H.on = 0; H.hid = 0; g_hood_forced = 0;
 }

@@ -485,6 +485,10 @@ __attribute__((weak)) void carpaint_drawn(void);
  * in */
 __attribute__((weak)) void stance_draw_begin(CPU *c);
 __attribute__((weak)) void stance_draw_end(void);
+/* stance_vita.c: a car with its hood off (the Car Shop page's Hood row, or a friend's car with no hood part): its
+ * hood's models out and its engine shown for the call; none where it is not built in */
+__attribute__((weak)) void hood_draw_begin(CPU *c);
+__attribute__((weak)) void hood_draw_end(void);
 void sub_00620ae0_orig(CPU *c);
 #ifdef SHOWOFF_VITA
 static uint32_t plates_begin(uint32_t ri){ (void)ri; return 0; }   /* (no license plates of our own on the Vita) */
@@ -499,9 +503,11 @@ void sub_00620ae0(CPU *c){                       /* the car's drawing */
     if (carpaint_draw) carpaint_draw(c->ecx);
     uint32_t plate = plates_begin(c->ecx);
     if (stance_draw_begin) stance_draw_begin(c);
+    if (hood_draw_begin) hood_draw_begin(c);
     uint32_t b = 0, keep[2]; Car *k = drawn(c->ecx, &b);
     if (!k){
         sub_00620ae0_orig(c);
+        if (hood_draw_end) hood_draw_end();
         if (stance_draw_end) stance_draw_end();
         plates_end(plate); if (carpaint_drawn) carpaint_drawn(); return;
     }
@@ -511,6 +517,7 @@ void sub_00620ae0(CPU *c){                       /* the car's drawing */
     sub_00620ae0_orig(c);
     if (rec){ MR8(G_SHOWCASE) = shoot; MR32(rec + 4u) = kind; }
     take_off(b, keep);
+    if (hood_draw_end) hood_draw_end();
     if (stance_draw_end) stance_draw_end();
     plates_end(plate);
     if (carpaint_drawn) carpaint_drawn();

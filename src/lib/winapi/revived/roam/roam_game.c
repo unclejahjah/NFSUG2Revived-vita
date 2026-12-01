@@ -748,7 +748,10 @@ static int car_state(uint32_t car, rc_state *s, int horn, uint8_t *thumps, int *
     if (__builtin_fabsf(s->p[2] - PARK_Z) < 100.f) return 0;
     return 1;
 }
-static int local_state(rc_state *s){ return car_state(player_car(), s, g_horn, &g_thumps, &g_landed, rh_showoff_mine()); }
+/* (our car with its hood off, stance_vita.c: sent with its hood open, so every game shows its engine where the hood was) */
+static int local_state(rc_state *s){
+    return car_state(player_car(), s, g_horn, &g_thumps, &g_landed, (uint8_t)(rh_showoff_mine() | (rh_nohood_mine() ? RC_OPEN_HOOD : 0)));
+}
 /* a slot's friend's crash damage, as its peer's last DENTS had it (with the session's lock held): again when the peer
  * has a new one, or the slot another peer.  The DENTS come to player 1's endpoint only (co-op: player 2's asks for
  * none), so a slot of player 2's session's peer takes them from player 1's peer of the same player, and keeps what it
@@ -800,9 +803,14 @@ static int car_cfg(uint32_t car, int mine, uint8_t *out, int cap, char *tname){
         c.has_stance = 1; c.stance_fc = (uint8_t)st[0]; c.stance_rc = (uint8_t)st[1];
         c.stance_fo = st[2]; c.stance_ro = st[3]; c.stance_tw = (uint8_t)st[4];
     }
+    /* our car with its hood off (stance_vita.c): its hood's slots (9 HOOD, 0x19 HOOD_UNDER, 0x34 DECAL_HOOD) left out,
+     * so every game on the server (the PC plugin, the browser, the Vita) builds it with none, as it does any slot a
+     * record does not name */
+    int nohood = mine && rh_nohood_mine();
     for (uint32_t sl = 0; sl < RC_PART_SLOTS; sl++){
         uint32_t part = MR32(ride + 0x590u + 4u * sl);
         if (!part || !ok(part, 0xe)) continue;
+        if (nohood && (sl == 9u || sl == 0x19u || sl == 0x34u)) continue;
         uint32_t key = (uint32_t)MR16(part + 2u) << 16 | MR16(part);
         uint32_t own = rd32(owners + 4u * MR8(part + 7u));
         c.part[c.n_parts].slot = (uint8_t)sl; c.part[c.n_parts].key = key; c.part[c.n_parts].owner = own; c.n_parts++;

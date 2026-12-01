@@ -10,6 +10,11 @@
 // ...and drift mode's (nfsu2-web's drift.c), while its switch [0x890104] is ours (drift_music_hidden):
 //   0x56DDD0  the drift leaderboard, 0x4C85D0 the style points' drift branch, 0x4AC120 ShowNiftyDriftyMessage: skipped
 //   0x482180  the music manager's tick and 0x471970 the in-game mix: run without the switch, so free roam's songs play on
+// ...and the hood off (stance_vita.c: the Car Shop page's Hood row, or a friend's car with no hood part), while that
+// car is drawn (hood_open_forced): its hood open as far as it goes, so the game draws the engine, lit as the car:
+//   0x433CD0  a part's state (cdecl type hash, part): part 0, the hood, 0 open (the game: 1 closed without a bank)
+//   0x434610  how far a part is open (cdecl type hash, part, 0; st0): part 0 1.0 (the game reads through a bank,
+//             which a race or the front end has none of)
 // ...and roam_game.c's:
 //   0x42CD60  the race's end's new goals for the AI range's cars (no args): friends' cars left out for the call (their
 //             brains hold no goal, and deleting it through its vtable trapped at an outrun's end, 2026-11-26)
@@ -35,6 +40,7 @@ void sub_0056ddd0(CPU* c);   // drift.c's
 void sub_004c85d0(CPU* c);
 void sub_004ac120(CPU* c);
 int drift_music_hidden(void);
+int hood_open_forced(void);   // stance_vita.c
 int roam_vita_on_game_thread(void);   // roam_vita.cpp
 void roam_game_goals(CPU* c, void (*orig)(CPU*));   // roam_game.c
 void sub_0042cd60_orig(CPU* c);
@@ -55,6 +61,8 @@ void sub_4ac120_guest(win32::WinApplication* app, x86::CPU& cpu);
 void sub_482180_guest(win32::WinApplication* app, x86::CPU& cpu);
 void sub_471970_guest(win32::WinApplication* app, x86::CPU& cpu);
 void sub_42cd60_guest(win32::WinApplication* app, x86::CPU& cpu);
+void sub_433cd0_guest(win32::WinApplication* app, x86::CPU& cpu);
+void sub_434610_guest(win32::WinApplication* app, x86::CPU& cpu);
 
 namespace
 {
@@ -136,6 +144,29 @@ void sub_620ae0(win32::WinApplication* app, x86::CPU& cpu)
 void sub_615a10(win32::WinApplication* app, x86::CPU& cpu)
 {
     run(app, cpu, sub_00615a10, false);
+}
+
+// The hood off: part 0's state open, and open all the way, while such a car is drawn (stance_vita.c)
+void sub_433cd0(win32::WinApplication* app, x86::CPU& cpu)
+{
+    if (hood_open_forced() && rc::ld32(cpu.esp + 8) == 0)
+    {
+        cpu.eax = 0;        // open
+        cpu.esp += 4;       // (cdecl)
+        return;
+    }
+    sub_433cd0_guest(app, cpu);
+}
+
+void sub_434610(win32::WinApplication* app, x86::CPU& cpu)
+{
+    if (hood_open_forced() && rc::ld32(cpu.esp + 8) == 0)
+    {
+        cpu.fpu.push(x86::Float(1.0));
+        cpu.esp += 4;
+        return;
+    }
+    sub_434610_guest(app, cpu);
 }
 
 void sub_438140(win32::WinApplication* app, x86::CPU& cpu)

@@ -8,6 +8,13 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+
+extern "C"
+{
+extern int roam_texlist_engine;          // roam_game.c: a friend's car is being loaded
+int nohood_ride_mine(uint32_t ride);     // stance_vita.c: our car with its hood off
+}
 
 namespace
 {
@@ -236,10 +243,52 @@ void sub_638190(win32::WinApplication* app, x86::CPU& cpu)
     sub_638190_guest(app, cpu);
 }
 
+// The texture list a car's load makes (0x631E20, cdecl list, ride, ...) names no engine texture: the game never opens a
+// car's hood out in a race or in free roam, so a car's engine (<CAR>_KIT00_ENGINE_A ...) drew with the stand-in
+// DEFAULTALPHA, nothing. Its <CAR>_ENGINE (CarTypeInfo +0x20 the name its textures go by) goes on the list too for a
+// friend's car (roam_game.c roam_texlist_engine: open hoods, hoods off) and for our car with its hood off
+// (stance_vita.c), as the browser's overrides.c texlist_engine does. Its two lists: +0 (count +0x228) and +0x114
+// (count +0x22C), at most 0x45 names each.
+static void texlistAdd(uint32_t list, uint32_t at, uint32_t cnt, uint32_t h)
+{
+    const uint32_t n = rc::ld32(list + cnt);
+    if (n >= 0x45u)
+        return;
+    for (uint32_t i = 0; i < n; i++)
+        if (rc::ld32(list + at + 4u * i) == h)
+            return;
+    rc::st32(list + at + 4u * n, h);
+    rc::st32(list + cnt, n + 1u);
+}
+
+static void texlistEngine(uint32_t list, uint32_t ride)
+{
+    const uint32_t types = rc::ld32(0x008a1cccu), t = ride ? rc::ld32(ride) : 0xffffffffu;   // G_CARTYPES
+    if (!types || !list || t >= 256u)
+        return;
+    const uint32_t a = types + t * 0x890u + 0x20u;
+    char nm[40];
+    uint32_t i = 0;
+    for (; i < 31u && rc::ld8(a + i); i++)
+        nm[i] = char(rc::ld8(a + i));
+    if (!i)
+        return;
+    memcpy(nm + i, "_ENGINE", 8);
+    uint32_t h = 0xffffffffu;   // bStringHash
+    for (const char* p = nm; *p; p++)
+        h = h * 33u + uint8_t(*p);
+    texlistAdd(list, 0u, 0x228u, h);
+    texlistAdd(list, 0x114u, 0x22cu, h);
+}
+
 void sub_631e20(win32::WinApplication* app, x86::CPU& cpu)
 {
     const Probe probe(20);
+    const uint32_t list = rc::ld32(cpu.esp + 4), ride = rc::ld32(cpu.esp + 8);   // (it keeps locals in their places)
+    const bool engine = roam_texlist_engine || nohood_ride_mine(ride);
     sub_631e20_guest(app, cpu);
+    if (engine)
+        texlistEngine(list, ride);
 }
 
 void sub_634800(win32::WinApplication* app, x86::CPU& cpu)
