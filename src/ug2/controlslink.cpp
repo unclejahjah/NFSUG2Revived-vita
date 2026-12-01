@@ -264,9 +264,45 @@ int defaultsType()
     return s_active.type == TypeCustom ? 1 : s_active.type + 1;
 }
 
+// hold_binds (Customize's Hold on the game's rows): the buttons bound to those actions reach the game only once held
+// HoldUs (controls.cpp), worked out again when the binds or the cfg change.
+void holdInputsFrame(const Record& record)
+{
+    static Record s_record;
+    static unsigned s_generation = ~0u;
+    static bool s_have = false;
+    const unsigned generation = pf::Config::generation();
+    if (s_have && generation == s_generation && record == s_record)
+        return;
+    s_have = true;
+    s_generation = generation;
+    s_record = record;
+    const std::string list = std::string(",") + pf::Config::getString("hold_binds", "") + ",";
+    uint32_t mask = 0;
+    for (int e = 0; e < data::EntryCount; ++e)
+    {
+        const data::Entry entry = data::Entry(e);
+        if (entry == data::EntryHeadlights || !data::entryHoldable(entry) ||
+            list.find(std::string(",") + data::entryKey(entry) + ",") == std::string::npos)
+            continue;
+        const unsigned controls = data::controlsOf(record, entry);
+        for (int c = 0; c < data::ControlCount; ++c)
+        {
+            const int input = (controls >> c) & 1 ? data::controlInput(data::Control(c)) : -1;
+            if (input >= 0)
+                mask |= win32::controls::bit(win32::controls::Input(input));
+        }
+    }
+    win32::controls::setHoldInputs(mask);
+}
+
 void frame()
 {
     Record have;
+    if (s_stored)
+        holdInputsFrame(s_active.record);
+    else if (readSlot(&have))
+        holdInputsFrame(have);
     if (!s_stored)
     {
         if (readSlot(&have))

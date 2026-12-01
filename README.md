@@ -121,14 +121,15 @@ Extra buttons in this fork (free roam online, and Vita Settings). Horn, Drift Mo
 |--------|--------|
 | Select + Up | Vita Settings |
 | Right stick (while the Control Type leaves it free) | Free look: aims the race camera; let go under 120 degrees round and it eases back (`free_look_ease_back`) |
-| Hold Triangle + Up, Left, Right, Cross, Circle or Square | Online free roam: quick chat (see [Quick chat](#quick-chat)) |
-| Hold the quick chat button + Triangle's slot | Online free roam: ask the player nose to nose with you to be friends |
+| Triangle, then Up, Left, Right, Cross, Circle or Square | Online free roam: quick chat (see [Quick chat](#quick-chat)); Triangle again closes it |
+| Triangle, then Select | Online free roam: type a message to a friend on the Vita keyboard |
+| Triangle, then Down | Online free roam: ask the player nose to nose with you to be friends |
 | Red HORN button on screen, or the Horn button set in Customize (off by default) | Online free roam: horn (`horn_button`) |
 | Hold D-pad Right (Customize: Drift Mode) | Online free roam: drift mode on or off (`drift_button`) |
 | D-pad Left, then No to the GPS question | Fast travel to the place picked on the World Map (`fast_travel`) |
 
 A short press of a D-pad direction still does what the Control Type gives it (Change Camera, World Map, Read SMS);
-only holding it does quick chat, the horn or drift.
+only holding it does the horn or drift (a tap reaches the game even when a slow frame comes between).
 
 ## Settings
 
@@ -236,7 +237,9 @@ Delete the file to get a fresh copy on the next start.
 | `headlights_mode` | `press` (default), `hold` | Headlights switch at each press, or only once the button is held a quarter of a second |
 
 Horn, Drift Mode and Quick Chat are also rows at the end of Options > Controls > Customize: Cross then a button binds
-them, Left and Right switch Hold and Press (Headlights too), Square sets Horn or Drift Mode off.
+them, Left and Right switch Hold and Press (Quick Chat: Toggle and Hold), Square sets Horn or Drift Mode off.
+The game's own rows get the same switch (all but steering, Accelerate and Brake): Hold makes the action happen only
+once its button is held a quarter of a second, so a tap does nothing (`hold_binds`, `quick_chat_mode`).
 | `crash_report` | `on` (default), `off` | Write a crash report when the game crashes (see [Crash reports](#crash-reports)) |
 | `stall_seconds` | `8` (default), seconds | How long without a frame before a freeze report is written |
 
@@ -317,17 +320,22 @@ On top of the PC plugin, the Vita draws what the browser version's page does:
 - **Names** over the other players' cars (`Names = 1`), and the game's own player names.
 - **Flags:** your flag before your name (`Flag`, a code such as `gb`, `us` or `gb-eng`; Vita Settings > Free Roam
   lists them), and the other players' flags before theirs.
-- **Friends:** drive nose to nose with a player and hold the quick chat button + Triangle to ask them to be friends;
+- **Friends:** drive nose to nose with a player, open quick chat and pick Add friend to ask them to be friends;
   their answer shows in their name tag. Vita Settings > Social > Add friend by name asks by name.
 - **Crews:** `Crew` and `CrewColours`, as on PC.
 
 #### Quick chat
 
-Hold Triangle (`quick_chat_button`) in free roam: the top line shows the six phrases. Press Up, Left, Right,
-Cross, Circle or Square to send one (by default Hey!, Thanks!, Race?, Follow me!, gg, Nice car!). It shows after
-your name on other players' screens, and as "You: ..." on yours. The phrases are nfsu2.xyz's list; pick them in Vita
-Settings > Social or as `Say1` to `Say6` in the ini. With `quick_chat_button=select` they are Select +
+Press Triangle (`quick_chat_button`) in free roam: its menu opens under the Bank with the six phrases and Add friend,
+each after its button's glyph; Triangle again closes it. Press Up, Left, Right, Cross, Circle or Square to send one
+(by default Hey!, Thanks!, Race?, Follow me!, gg, Nice car!). It shows after your name on other players' screens, and
+in the chat log on the left of everyone's near you (yours too, as "You"). The phrases are nfsu2.xyz's list; pick them
+in Vita Settings > Social or as `Say1` to `Say6` in the ini. With `quick_chat_button=select` they are Select +
 Down, Left, Right, Cross, Circle, Square (Up stays Vita Settings).
+
+Select with the menu open types a message on the Vita keyboard. nfsu2.xyz delivers typed messages to friends only
+(claimed names, as in the browser version): it answers the friend whose message came last (within 2 minutes), else
+the menu asks which friend first. Friends' messages show in the chat log on the left, gold, with their name.
 
 ### Status and limits
 

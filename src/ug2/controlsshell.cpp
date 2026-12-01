@@ -111,13 +111,13 @@ struct VitaButton
 {
     const char* label;
     const char* key;
-    const char* modeKey;    // hold|press, nullptr: none (quick chat is held by its nature)
+    const char* modeKey;    // hold|press (quick chat: toggle|hold), nullptr: none
     bool removable;         // Square sets it off
 };
 const VitaButton VitaButtons[] = {
     { "Horn (free roam)", "horn_button", "horn_button_mode", true },
     { "Drift Mode (free roam)", "drift_button", "drift_button_mode", true },
-    { "Quick Chat (free roam)", "quick_chat_button", nullptr, false },
+    { "Quick Chat (free roam)", "quick_chat_button", "quick_chat_mode", false },
 };
 // The game's own Headlights entry gets the same Hold/Press switch (padbind.cpp headlightsFrame reads it).
 const char* const HeadlightsModeKey = "headlights_mode";
@@ -328,7 +328,7 @@ bool hasArrows(Kind kind, int index)
 {
     return kind == KindStick || kind == KindControlType || kind == KindSetting ||
            (kind == KindVitaButton && VitaButtons[index].modeKey) ||
-           (kind == KindEntry && index == controlsdata::EntryHeadlights);
+           (kind == KindEntry && controlsdata::entryHoldable(controlsdata::Entry(index)));   // (Jah 2026-12-01)
 }
 
 // A cfg button value as the Customize glyph tokens (customize.cpp's), or a plain name.
@@ -371,9 +371,51 @@ const char* inputValue(int input, bool selectAllowed)
     }
 }
 
+// hold_binds: the game's actions set to Hold (Customize's Left and Right on their rows; Headlights has its own key)
+bool entryHeld(int index)
+{
+    const std::string list = "," + options::cfgRaw("hold_binds") + ",";
+    return list.find(std::string(",") + controlsdata::entryKey(controlsdata::Entry(index)) + ",") != std::string::npos;
+}
+
+void toggleEntryHold(int index)
+{
+    const std::string key = controlsdata::entryKey(controlsdata::Entry(index));
+    std::string list = options::cfgRaw("hold_binds"), out;
+    bool had = false;
+    size_t at = 0;
+    while (at <= list.size())
+    {
+        const size_t end = list.find(',', at);
+        const std::string item = list.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        if (item == key)
+            had = true;
+        else if (!item.empty())
+            out += (out.empty() ? "" : ",") + item;
+        if (end == std::string::npos)
+            break;
+        at = end + 1;
+    }
+    if (!had)
+        out += (out.empty() ? "" : ",") + key;
+    if (!options::cfgSet("hold_binds", out.c_str()))
+        pf::logError("controlsshell: hold_binds not saved");
+    pf::logInfo("controlsshell: %s %s", key.c_str(), had ? "Press" : "Hold");
+}
+
+std::string entryModeText(int index)
+{
+    if (index == controlsdata::EntryHeadlights)
+        return options::cfgRaw("headlights_mode") == "hold" ? "Hold" : "Press";
+    return entryHeld(index) ? "Hold" : "Press";
+}
+
 std::string modeText(const char* modeKey)
 {
-    return options::cfgRaw(modeKey) == "press" ? "Press" : "Hold";
+    const std::string v = options::cfgRaw(modeKey);
+    if (!strcmp(modeKey, "quick_chat_mode"))
+        return v == "hold" ? "Hold" : "Toggle";    // (Jah 2026-12-01: toggle by default)
+    return v == "press" ? "Press" : "Hold";
 }
 
 void hideArrows(win32::WinApplication* app, x86::CPU& cpu, reg32 row)
@@ -417,7 +459,7 @@ void rowTexts(win32::WinApplication* app, x86::CPU& cpu, const Row& r)
         fitLabel(app, cpu, label, Entries[r.index]);
         if (!shown.empty())
             setPlain(app, cpu, value, translations::translate(shown.c_str()) +
-                     (r.index == controlsdata::EntryHeadlights ? "  " + modeText(HeadlightsModeKey) : std::string()));
+                     (hasArrows(KindEntry, r.index) ? "  " + entryModeText(r.index) : std::string()));
         else
             setHash(app, cpu, value, TextNone);
         break;
@@ -588,7 +630,7 @@ void ownWaitFrame(win32::WinApplication* app, x86::CPU& cpu, uint32_t inputs)
         const char* value = "";
         for (int i = 0; i < c::InputCount && !*value; ++i)
             if (pressed & c::bit(c::Input(i)))
-                value = inputValue(i, !b.modeKey);
+                value = inputValue(i, !strcmp(b.key, "quick_chat_button"));
         if (!*value)
             return;     // (Select where it does not bind): keep waiting
         if (!options::cfgSet(b.key, value))
@@ -1289,7 +1331,9 @@ void rowMessage(win32::WinApplication* app, x86::CPU& cpu)
         {
             const char* key = r->kind == KindVitaButton ? VitaButtons[r->index].modeKey :
                               r->kind == KindEntry ? HeadlightsModeKey : ControlsSettings[r->index];
-            if (!options::cfgCycle(key, direction))
+            if (r->kind == KindEntry && r->index != controlsdata::EntryHeadlights)
+                toggleEntryHold(r->index);
+            else if (!options::cfgCycle(key, direction))
                 pf::logError("controlsshell: %s not saved", key);
         }
         else

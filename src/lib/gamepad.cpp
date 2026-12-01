@@ -75,6 +75,7 @@ bool                    s_appendOnly;       // the game's editor has no cursor: 
 Gamepad::PollHook       s_pollHook;         // not guarded: set before the game starts
 std::atomic<bool>       s_settingsWanted(false);
 std::atomic<int>        s_sayWanted(-1);
+std::atomic<bool>       s_chatTextWanted(false);
 std::atomic<float>      s_rightStick[2];    // the last pump's right stick
 std::atomic<float>      s_leftStick[2];     // the last pump's left stick
 std::atomic<bool>       s_touchBlocked;     // setTouchBlocked
@@ -338,6 +339,8 @@ void pump()
         s_settingsWanted = true;
     if (!busy && state.sayChord >= 0)
         s_sayWanted = state.sayChord;
+    if (!busy && state.chatText)
+        s_chatTextWanted = true;
     if (!busy && s_hostPending)
     {
         s_hostPending = false;
@@ -506,6 +509,7 @@ void Gamepad::getState(x86::reg32* buttons, x86::sreg32 (&axes)[controls::AxisCo
     controls::State state;
     {
         pf::LwLockGuard lock(s_mutex);
+        controls::notePoll();
         pump();
         state = s_state;
     }
@@ -676,6 +680,11 @@ bool Gamepad::requestText(const char* title, const char* text, uint32_t maxLengt
 bool Gamepad::takeSettingsRequest()
 {
     return s_settingsWanted.exchange(false);
+}
+
+bool Gamepad::takeChatText()
+{
+    return s_chatTextWanted.exchange(false);
 }
 
 int Gamepad::takeSayChord()

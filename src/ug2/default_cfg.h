@@ -75,6 +75,8 @@ const char DefaultSettingsFile[] =
     "#drift_button_mode=hold\n"
     "# Headlights: press switches the lights at each press; hold only once held a quarter of a second.\n"
     "#headlights_mode=press\n"
+    "# Quick chat: toggle (a press opens its menu, the next closes it) or hold (the menu while the button is held).\n"
+    "#quick_chat_mode=toggle\n"
     "\n"
     "# Fast travel: on the World Map, pick a place and answer No to the GPS question to be put there: on or off.\n"
     "#fast_travel=on\n"

@@ -211,6 +211,7 @@ struct State
     bool        openIme;            // the on-screen keyboard chord was pressed
     bool        openSettings;       // the Vita Settings chord (Select + Up) was pressed
     int         sayChord;           // quick chat: the slot 0-6 picked (quickChatSlots: 6 is add friend), -1 none
+    bool        chatText;           // quick chat's menu open and Select pressed: a typed message (roam_vita.cpp)
 };
 
 // Turns pad samples into joystick and key state: chords with Select, the Select tap (respot) and buttons held
@@ -229,7 +230,9 @@ private:
     uint64_t    m_chatSinceUs;      // quick chat: when its button (quick_chat_button) went down
     bool        m_chatUsed;         // a phrase was picked during this press
     uint32_t    m_chatSwallow;      // phrase buttons pressed with it, kept from the game until released
-    uint64_t    m_chatPulseEndUs;   // a short tap of the chat button reaches the game until then
+    bool        m_chatOpen;         // quick chat's menu is open (a press of its button opens it, the next closes it)
+    uint64_t    m_chatPulseEndUs;   // quick_chat_mode=hold: a short tap of the chat button reaches the game until then
+    uint64_t    m_actHeldUs[InputCount];    // hold_binds: since when each held-only input has been down (0 up)
     float       m_steer;            // steering=digital: the left stick's ramped X position
     uint64_t    m_steerUs;          // time of the last ramp step
     // horn_button and drift_button on a D-pad direction: held past HoldUs it is ours (the horn sounds, drift
@@ -238,7 +241,8 @@ private:
     {
         uint64_t sinceUs;           // when the button went down in free roam, 0 when up
         bool     fired;             // held long enough: ours for the rest of this press
-        uint64_t pulseEndUs;        // the short press reaches the game until then
+        uint64_t pulseEndUs;        // the short press reaches the game until then...
+        uint32_t pulsePoll;         // ...and until the game has read the pad twice since (pollCount)
     };
     Hold        m_hold[5];          // horn, drift, a race lobby's Up, Down and Left (setLobbyKeys)
     bool        m_lobbyDownFired;   // quick chat's button held on into the lobby's Down: fired once this press
@@ -266,8 +270,16 @@ int quickChatButton();
 // Free roam proper (driving, quick chat on) says so each frame, with pf::ticksUs(): only then is the button taken.
 void setQuickChatLive(uint64_t nowUs);
 void quickChatSlots(Input slots[7]);
-// Since when the quick chat button has been held in free roam (pf::ticksUs), 0 when it is not held now.
+// Since when quick chat's menu has been open in free roam (pf::ticksUs), 0 when it is closed. Its button opens it and
+// closes it again (Jah 2026-12-01: a toggle, not held); a phrase picked closes it too.
 uint64_t quickChatHeldSince();
+// Closes quick chat's menu (roam_vita.cpp: the keyboard opens for a message).
+void closeQuickChat();
+// Customize's Hold on the game's own actions (hold_binds): these inputs reach the game, while driving, only once held
+// a quarter of a second (a tap does nothing); controlslink.cpp works them out from the binds.
+void setHoldInputs(uint32_t inputs);
+// The game read the pad (Gamepad::getState): a held button's tap is kept until the game has seen it.
+void notePoll();
 // Free roam's horn (horn_button: dpad_left by default, held; dpad_right, rear_l3, rear_r3 or off): held now, while free
 // roam's world runs (it is taken from the game only then, and not while quick chat's button is held).
 bool hornHeld();

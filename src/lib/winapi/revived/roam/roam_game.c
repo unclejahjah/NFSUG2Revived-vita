@@ -2582,11 +2582,13 @@ static void push_pose(Slot *s, rc_pose *P, int64_t newest, int64_t rt, float dt)
 #define TAG_LBN         24
 #define TAG_DH0         (TAG_LB0 + TAG_LBN)   /* and drift mode's HUD, the drift event's texts (dh_draw) */
 #define TAG_DHN         17
+#define TAG_CL0         (TAG_DH0 + TAG_DHN)   /* and the chat log on the left: a name and a text a row (cl_panel) */
+#define TAG_CLN         12
 enum { DH_TITLE, DH_PTS, DH_BEST_L, DH_BEST, DH_TOT_L, DH_TOT, DH_MULT, DH_GAIN_L, DH_GAIN,
        DH_TIME_L, DH_TIME, DH_ROW0 /* a drift battle's board: rank, name, points a row, two rows */ };   /* (TAG_DH0 + these) */
 #define DH_BIG_SOURCE   0x2da220aau   /* HUD_SingleRace's "+9999": Font_ConduitMdITCTT38bi, the drift event's points' */
 static inline int dh_big(int i){ return i == DH_PTS || i == DH_MULT; }
-#define TAG_ALL         (TAG_N + 1 + TAG_MPN + TAG_QCN + TAG_LBN + TAG_DHN)
+#define TAG_ALL         (TAG_N + 1 + TAG_MPN + TAG_QCN + TAG_LBN + TAG_DHN + TAG_CLN)
 #define TAG_DUEL_MAX    120
 /* the names' objects in a HUD; co-op free roam has a set for each player's (its half of the screen) */
 typedef struct { uint32_t hud, obj[TAG_ALL]; uint8_t looked[TAG_ALL], shown[TAG_ALL], alpha[TAG_ALL]; char text[TAG_ALL][TAG_DUEL_MAX]; uint32_t rgb[TAG_ALL];
@@ -2742,8 +2744,8 @@ static uint32_t tag_obj(CPU *c, int k, uint32_t pkg){
             else rlog("[roam] f=%ld drift HUD: no big-font text in the HUD: the small font for the points\n", rh_frame());
         }
 #endif
-        char nm[24]; snprintf(nm, sizeof nm, k == TAG_DUEL ? "ROAM_OUTRUN" : k >= TAG_DH0 ? "ROAM_DRIFT_%d" : k >= TAG_LB0 ? "ROAM_LOBBY_%d" : k >= TAG_QC0 ? "ROAM_CHAT_%d" : k >= TAG_MP0 ? "ROAM_RACE_%d" : "ROAM_PLAYER_%d",
-                              k >= TAG_DH0 ? k - TAG_DH0 + 1 : k >= TAG_LB0 ? k - TAG_LB0 + 1 : k >= TAG_QC0 ? k - TAG_QC0 + 1 : k >= TAG_MP0 ? k - TAG_MP0 + 1 : k + 1);   /* past the HUD's six: copies of the first */
+        char nm[24]; snprintf(nm, sizeof nm, k == TAG_DUEL ? "ROAM_OUTRUN" : k >= TAG_CL0 ? "ROAM_CHATLOG_%d" : k >= TAG_DH0 ? "ROAM_DRIFT_%d" : k >= TAG_LB0 ? "ROAM_LOBBY_%d" : k >= TAG_QC0 ? "ROAM_CHAT_%d" : k >= TAG_MP0 ? "ROAM_RACE_%d" : "ROAM_PLAYER_%d",
+                              k >= TAG_CL0 ? k - TAG_CL0 + 1 : k >= TAG_DH0 ? k - TAG_DH0 + 1 : k >= TAG_LB0 ? k - TAG_LB0 + 1 : k >= TAG_QC0 ? k - TAG_QC0 + 1 : k >= TAG_MP0 ? k - TAG_MP0 + 1 : k + 1);   /* past the HUD's six: copies of the first */
         g_tag.obj[k] = o1 ? fe_clone(c, pkg, o1, nm) : 0;
         if (g_tag.obj[k] && !g_tag.probe){ g_tag.probe = g_tag.obj[k]; g_tag.probe_hash = MR32(g_tag.obj[k] + 0x10u); }
         if (!g_tag.obj[k] && k == TAG_DUEL) rlog("[roam] f=%ld no copy of ONLINE_PLAYER_1 for the outrun's line of text\n", rh_frame());
@@ -2948,7 +2950,9 @@ static uint32_t flag_texture(CPU *c, int i){
 #define FL_DHN          (3 + 7 + 7 + 4)   /* (3 unused, the scores' box and the battle's box: UI_PANEL_N each, 4 rules) */
 #define FL_HB           (FL_DH + FL_DHN)   /* the HORN touch button's disc (hb_draw: UI_PANEL_N pieces) */
 #define FL_HBN          7
-#define FL_ALL          (FL_HB + FL_HBN)
+#define FL_CL           (FL_HB + FL_HBN)   /* the chat log's panel on the left (cl_panel: UI_PANEL_N pieces) */
+#define FL_CLN          7
+#define FL_ALL          (FL_CL + FL_CLN)
 typedef struct { uint32_t hud, like, obj[FL_ALL]; uint8_t looked[FL_ALL], shown[FL_ALL], alpha[FL_ALL]; uint32_t tex[FL_ALL]; int said;
                  uint32_t probe, probe_hash; } FlagSet;   /* (probe: the first image made, its hash: tags_live) */
 static FlagSet g_fls[2], *g_flp = &g_fls[0];
@@ -5952,20 +5956,19 @@ static int ui_prompt(const char *in, char *out, int n){
     return UI_ENGAGE_GL;
 }
 #if SAYS && defined(ROAM_SAY_TAGS)
-/* Quick chat's choices while its button is held (the Vita: roam_host_chat_menu): a panel on the right of the screen
- * in the pause menu's look (ui_panel), its title over a lit rule and a row a choice, the button's glyph and the
- * phrase, and a hint under them.  1 when drawn */
-int roam_host_chat_menu(const char **keys, const char **texts, int max);
+/* Quick chat's menu while it is open (the Vita: roam_host_chat_menu; its button opens and closes it): a box right under
+ * the Bank, where drift mode's box is (Jah 2026-12-01: larger, in drift mode's place; drift mode's box gives way while
+ * it is open), its title over a rule and a row a choice: danos's glyph of the button ($BIND_* tokens, drawn by
+ * psprompt.cpp in the text's white) and the phrase, and the keys under them.  1 when drawn */
+int roam_host_chat_menu(const char **title, const char **keys, const char **texts, int max, char *hint, int hint_n);
 #define QC_X            428.f         /* the box: its left, HUD units (640 x 480), the drift box's column on the right */
 #define QC_W            176.f
-#define QC_BOTTOM       256.f         /* its bottom: above the horn's disc and the rev gauge's N2O meter; it grows upwards
-                                       * (Jah, 2026-11-28: it sat on them) */
+#define QC_TOP          80.f          /* its top: under the Bank (its band ends at about 72), as drift mode's DH_Y0 */
 #define QC_PAD          5.f
-#define QC_HEAD         17.f          /* the title's line, as the lobby's */
-#define QC_LINE         13.f          /* a row */
-#define QC_HINT         12.f
-#define QC_SC           0.68f         /* the rows' text */
-#define QC_GL           11.f          /* a glyph's size */
+#define QC_HEAD         20.f          /* the title's line */
+#define QC_LINE         18.f          /* a row (was 13 with the text at 0.68: Jah, larger) */
+#define QC_HINT         15.f
+#define QC_SC           0.86f         /* the rows' text */
 #define QC_BOX_A        140           /* drift mode's and the lobby's look: black at about a third, no outline */
 #define QC_LIME         0xcaf48au
 #define QC_GREY         0xc0c0c0u
@@ -5976,42 +5979,121 @@ static void qc_hide(CPU *c){
     g_qc_drawn = 0;
 }
 static int qc_panel(CPU *c, uint32_t pkg){
-    const char *keys[TAG_QCN - 2], *texts[TAG_QCN - 2];
-    int n = roam_host_chat_menu(keys, texts, TAG_QCN - 2);
-    if (n <= 0){ if (g_qc_drawn) qc_hide(c); return 0; }
+    const char *keys[TAG_QCN - 2], *texts[TAG_QCN - 2], *title = "QUICK CHAT";
+    char hint[96] = "";
+    int n = roam_host_chat_menu(&title, keys, texts, TAG_QCN - 2, hint, (int)sizeof hint);
+    if (n <= 0 && !hint[0]){ if (g_qc_drawn) qc_hide(c); return 0; }
     if (!tag_obj(c, TAG_QC0, pkg)) return 0;
     /* hosting a lobby with quick chat on D-pad Down: held on with no phrase picked switches Friends only
      * (controls.cpp setLobbyKeys), its bar under the phrases fills meanwhile */
     extern float roam_host_lobby_hold(void);
     float hold = roam_host_lobby_hold();
     float h = QC_PAD + QC_HEAD + 4.f + QC_LINE * (float)n + 3.f + QC_HINT + (hold >= 0.f ? 5.f : 0.f) + QC_PAD;
-    float top = QC_BOTTOM - h, cy = top + QC_PAD + QC_HEAD * 0.5f;
+    float top = QC_TOP, cy = top + QC_PAD + QC_HEAD * 0.5f;
     ui_panel(c, FL_QC, pkg, QC_X, top, QC_W, h, 0, 0xffffffu, QC_BOX_A, 0.42f);
     ui_hide_imgs(c, FL_QC + 15, 8);               /* (the lime outline it had) */
-    ui_text(c, TAG_QC0, pkg, "QUICK CHAT", QC_LIME, QC_X + 8.f, cy, 0.78f, 0);
+    ui_text(c, TAG_QC0, pkg, title, QC_LIME, QC_X + 8.f, cy, 0.92f, 0);
     cy += QC_HEAD * 0.5f + 1.f;
     ui_rect(c, FL_QC + UI_PANEL_N, pkg, UI_BOX_W, QC_X + 8.f, cy, QC_W - 16.f, 1.f, 0xffffffu, 70, 0.41f);
     cy += 3.f;
     for (int i = 0; i < n; i++){
         float y = cy + QC_LINE * ((float)i + 0.5f);
-        int g = ui_glyph_of(keys[i]);
         char tx[TAG_DUEL_MAX];
-        if (ui_glyph(c, FL_QC + UI_PANEL_N + 1 + i, pkg, g, QC_X + 10.f + QC_GL * 0.5f, y, QC_GL)) snprintf(tx, sizeof tx, "%s", texts[i]);
-        else snprintf(tx, sizeof tx, "%s  %s", keys[i], texts[i]);
-        ui_text(c, TAG_QC0 + 1 + i, pkg, tx, i == n - 1 && !strcmp(texts[i], "Add friend") ? QC_GREY : UI_TEXT, QC_X + 14.f + QC_GL, y, QC_SC, 0);
+        snprintf(tx, sizeof tx, "%s %s", keys[i], texts[i]);
+        ui_hide_imgs(c, FL_QC + UI_PANEL_N + 1 + i, 1);     /* (the coloured glyph images it had: the token's now) */
+        ui_text(c, TAG_QC0 + 1 + i, pkg, tx, !strcmp(texts[i], "Add friend") ? QC_GREY : 0xffffffu, QC_X + 9.f, y, QC_SC, 0);
     }
     for (int i = n; i < TAG_QCN - 2; i++){ tag_hide(c, TAG_QC0 + 1 + i); ui_hide_imgs(c, FL_QC + UI_PANEL_N + 1 + i, 1); }
     cy += QC_LINE * (float)n + 3.f;
     if (hold >= 0.f){
         float bw = QC_W - 16.f, f = hold > 1.f ? 1.f : hold;
-        ui_text(c, TAG_QC0 + TAG_QCN - 1, pkg, "Keep holding: Friends only", UI_GOLD, QC_X + 8.f, cy + QC_HINT * 0.5f, 0.6f, 0);
+        ui_text(c, TAG_QC0 + TAG_QCN - 1, pkg, "Keep holding: Friends only", UI_GOLD, QC_X + 8.f, cy + QC_HINT * 0.5f, 0.7f, 0);
         ui_rect(c, FL_QC + 23, pkg, UI_BOX_W, QC_X + 8.f, cy + QC_HINT + 1.f, bw, 2.f, 0xffffffu, 50, 0.41f);
         ui_rect(c, FL_QC + 24, pkg, UI_BOX_W, QC_X + 8.f, cy + QC_HINT + 1.f, bw * f, 2.f, UI_GOLD, 255, 0.405f);
     } else {
         ui_hide_imgs(c, FL_QC + 23, 2);
-        ui_text(c, TAG_QC0 + TAG_QCN - 1, pkg, "Let go to close", QC_GREY, QC_X + 8.f, cy + QC_HINT * 0.5f, 0.6f, 0);
+        ui_text(c, TAG_QC0 + TAG_QCN - 1, pkg, hint, QC_GREY, QC_X + 8.f, cy + QC_HINT * 0.5f, 0.7f, 0);
     }
     g_qc_drawn = 1;
+    return 1;
+}
+/* The chat log on the left (Jah 2026-12-01: quick chat and typed messages, the player's name and the text, apart from
+ * the game's line at the top; nfsu2.xyz's browser game has its log there too): under the HUD's D-pad and envelope,
+ * a box in drift mode's look, a row a line, the name in colour (lime: quick chat, gold: a friend's message, grey:
+ * the player's own) and the text in white after it, a long one wrapped.  The lines and how long they stay:
+ * roam_vita.cpp roam_host_chat_log.  It stops above the race lobby's panel when that shows */
+int roam_host_chat_log(char (*names)[24], char (*texts)[124], int *kinds, int max);
+#define CL_X            28.f          /* the lobby panel's and drift mode's left column */
+#define CL_W            220.f
+#define CL_TOP          150.f         /* under the D-pad and the envelope (they end at about 140) */
+#define CL_ROW          15.f
+#define CL_PAD          4.f
+#define CL_SC           0.76f
+#define CL_ROWS         (TAG_CLN / 2)
+static int g_cl_drawn;
+static float g_cl_bottom_max = 298.f;         /* the race lobby panel's top while it shows (lb_panel) */
+static void cl_hide(CPU *c){
+    for (int i = 0; i < TAG_CLN; i++) tag_hide(c, TAG_CL0 + i);
+    ui_hide_imgs(c, FL_CL, FL_CLN);
+    g_cl_drawn = 0;
+}
+/* the longest start of s (at a space where there is one) that fits w at CL_SC: its length */
+static int cl_fit(const char *s, float w){
+    int n = (int)strlen(s), best = 0, sp = 0;
+    char t[128];
+    for (int k = 1; k <= n && k < (int)sizeof t; k++){
+        memcpy(t, s, (size_t)k); t[k] = 0;
+        if (tag_width(t) * CL_SC > w) break;
+        best = k;
+        if (s[k] == ' ' || s[k] == 0) sp = k;
+    }
+    return best >= n ? n : sp > 0 ? sp : best > 0 ? best : 1;
+}
+static int cl_panel(CPU *c, uint32_t pkg){
+    char names[CL_ROWS][24], texts[CL_ROWS][124];
+    int kinds[CL_ROWS];
+    int n = roam_host_chat_log(names, texts, kinds, CL_ROWS);
+    if (n <= 0){ if (g_cl_drawn) cl_hide(c); return 0; }
+    if (!tag_obj(c, TAG_CL0, pkg)) return 0;
+    /* the rows, newest last, wrapped; the oldest left out when they do not all fit */
+    struct { int e; char tx[TAG_DUEL_MAX]; float x; } row[CL_ROWS * 4];
+    int r = 0;
+    for (int e = 0; e < n; e++){
+        const char *t = texts[e];
+        float nx = names[e][0] ? tag_width(names[e]) * CL_SC + tag_width(": ") * CL_SC : 0.f;
+        float x = nx;
+        do {
+            while (*t == ' ') t++;
+            int k = cl_fit(t, CL_W - 16.f - x);
+            if (r < CL_ROWS * 4){ row[r].e = x == nx ? e : -1; snprintf(row[r].tx, sizeof row[r].tx, "%.*s", k, t); row[r].x = x; r++; }
+            t += k; x = 0.f;
+        } while (*t);
+    }
+    float room = g_cl_bottom_max - 4.f - CL_TOP - CL_PAD * 2.f;
+    int fit = (int)(room / CL_ROW), first = 0;
+    if (fit > CL_ROWS) fit = CL_ROWS;
+    if (fit < 1){ if (g_cl_drawn) cl_hide(c); return 0; }
+    if (r > fit) first = r - fit;
+    while (first < r && row[first].e < 0) first++;     /* (not from the middle of a line) */
+    int shown = r - first;
+    if (shown <= 0){ if (g_cl_drawn) cl_hide(c); return 0; }
+    float h = CL_PAD * 2.f + CL_ROW * (float)shown;
+    ui_panel(c, FL_CL, pkg, CL_X, CL_TOP, CL_W, h, 0, 0xffffffu, 140, 0.42f);
+    int used = 0;
+    for (int i = 0; i < shown; i++){
+        float y = CL_TOP + CL_PAD + CL_ROW * ((float)i + 0.5f);
+        int e = row[first + i].e;
+        if (e >= 0 && names[e][0]){
+            char nm[32]; snprintf(nm, sizeof nm, "%s:", names[e]);
+            uint32_t rgb = kinds[e] == 1 ? UI_GOLD : kinds[e] == 2 ? 0xb4b4b4u : 0xcaf48au;
+            ui_text(c, TAG_CL0 + 2 * i, pkg, nm, rgb, CL_X + 8.f, y, CL_SC, 0);
+        } else tag_hide(c, TAG_CL0 + 2 * i);
+        uint32_t trgb = e >= 0 && kinds[e] == 3 ? 0xc0c0c0u : 0xffffffu;
+        ui_text(c, TAG_CL0 + 2 * i + 1, pkg, row[first + i].tx, trgb, CL_X + 8.f + row[first + i].x, y, CL_SC, 0);
+        used = i + 1;
+    }
+    for (int i = used; i < CL_ROWS; i++){ tag_hide(c, TAG_CL0 + 2 * i); tag_hide(c, TAG_CL0 + 2 * i + 1); }
+    g_cl_drawn = 1;
     return 1;
 }
 int roam_game_chat_panel_drawn(void){ return g_qc_drawn; }
@@ -6048,6 +6130,7 @@ static void hud_key_glyphs(CPU *c, uint32_t hud, uint32_t pkg){
 static int mp_line(int64_t host, char *tx, int n);
 #ifdef ROAM_LOBBY_PANEL
 static int g_lb_drawn;
+static float g_lb_top = 298.f;                /* the panel's top while it shows (the chat log stops above it) */
 static int lb_panel(CPU *c, uint32_t pkg, int64_t host);
 static void lb_hide(CPU *c);
 #endif
@@ -6199,8 +6282,22 @@ static void hb_draw(CPU *c, uint32_t pkg){
     int lit = 0;
     if (!roam_host_horn_button(&lit)){ if (g_hb_drawn) hb_hide(c); return; }
     const float k = 480.f / 544.f, d = 30.f, cx = 640.f - (960.f - 937.f) * k, cy = 318.f * k;
+    /* Jah 2026-12-01: the button in the shape of a horn: roam_vita.cpp's picture of one (an air horn and two sound
+     * waves, white, tinted red here), a black copy a little down and right behind it so that it reads on a bright
+     * street; the disc only while the picture is not there */
+    extern uint32_t roam_host_horn_texture(void);
+    static int8_t have; static int tries;
+    uint32_t tex = have >= 0 ? roam_host_horn_texture() : 0;
+    if (tex && !have && ui_tex_loaded(c, tex)) have = 1;
+    else if (!have && ++tries > 120){ have = -1; rlog("[roam] f=%ld horn: no picture of a horn, the disc instead\n", rh_frame()); }
     g_ui_place = 2;
-    ui_panel(c, FL_HB, pkg, cx - d * 0.5f, cy - d * 0.5f, d, d, 1, lit ? 0xff3c32u : 0xc81e1eu, lit ? 240 : 200, 0.42f);
+    if (have > 0){
+        const float s = 36.f, x0 = cx - s * 0.5f, y0 = cy - s * 0.5f;
+        ui_img(c, FL_HB, pkg, tex, x0 + 1.2f, y0 + 1.2f, x0 + s + 1.2f, y0 + s + 1.2f, 0.f, 0.f, 1.f, 1.f, 0x000000u, 170, 0.425f);
+        ui_img(c, FL_HB + 1, pkg, tex, x0, y0, x0 + s, y0 + s, 0.f, 0.f, 1.f, 1.f, lit ? 0xff4a3cu : 0xd42020u, lit ? 255 : 225, 0.42f);
+        ui_hide_imgs(c, FL_HB + 2, FL_HBN - 2);
+    }
+    else ui_panel(c, FL_HB, pkg, cx - d * 0.5f, cy - d * 0.5f, d, d, 1, lit ? 0xff3c32u : 0xc81e1eu, lit ? 240 : 200, 0.42f);
     g_ui_place = -1;
     if (!g_hb_drawn) rlog("[roam] f=%ld horn: its touch button shows\n", rh_frame());
     g_hb_drawn = 1;
@@ -6213,7 +6310,13 @@ static void du_hud(CPU *c, int64_t host){
     hud_key_glyphs(c, hud, pkg);
 #if FLAGS && defined(ROAM_VITA_DRIFT)
     /* drift mode's own panels, the drift event's (dh_draw) */
-    if (g_in_roam && hud_on_top(pkg) && !rd32(0x00838974u /* a dialog up */)) dh_draw(c, pkg);
+    /* (not while quick chat's menu is open: it takes the same place under the Bank) */
+#if SAYS && defined(ROAM_SAY_TAGS)
+    int qc_open = g_qc_drawn;
+#else
+    int qc_open = 0;
+#endif
+    if (g_in_roam && hud_on_top(pkg) && !rd32(0x00838974u /* a dialog up */) && !qc_open) dh_draw(c, pkg);
     else if (g_dh_drawn) dh_hide(c);
 #endif
 #ifdef ROAM_HORN_BUTTON
@@ -6251,9 +6354,15 @@ static void du_hud(CPU *c, int64_t host){
         if (!tx[0] && g_du.note[0] && host < g_du.note_until && g_du.st != DU_RACE && g_du.st != DU_OVER) snprintf(tx, sizeof tx, "%s", g_du.note);
     }
 #ifdef ROAM_SAY_TAGS
-    /* quick chat's choices while its button is held: their box on the right (qc_panel) */
+    /* quick chat's menu while it is open: its box under the Bank (qc_panel) */
     if (g_in_roam && hud_on_top(pkg)){ g_ui_place = 2; qc_panel(c, pkg); g_ui_place = -1; }
     else if (g_qc_drawn) qc_hide(c);
+    /* what was said, quick chat and typed messages: the log on the left (cl_panel), above the lobby's panel */
+#ifdef ROAM_LOBBY_PANEL
+    g_cl_bottom_max = g_lb_drawn ? g_lb_top : 298.f;
+#endif
+    if (g_in_roam && hud_on_top(pkg) && !rd32(0x00838974u /* a dialog up */)){ g_ui_place = 1; cl_panel(c, pkg); g_ui_place = -1; }
+    else if (g_cl_drawn) cl_hide(c);
     /* the host's line when there is none of ours: the phrase just said (roam_vita.cpp) */
     if (!tx[0] && g_in_roam && hud_on_top(pkg)){ extern int roam_host_hud_line(char *tx, int n); roam_host_hud_line(tx, (int)sizeof tx); }
     /* ...else the next of the page's notices (a player joined, left...: nfsu2.xyz's log on the left) */
@@ -7889,6 +7998,7 @@ static int lb_panel(CPU *c, uint32_t pkg, int64_t host){
     float h = LB_PAD + LB_HEAD + (sub[0] ? LB_SUB : 0.f) + LB_ROW * (float)rows + LB_INFO * (float)ni + (nk ? 5.f + LB_KEY * (float)nk : 0.f) + LB_PAD;
     float y = LB_BOTTOM - h;
     ui_panel(c, FL_LB + LBI_PANEL, pkg, LB_X, y, LB_W, h, 0, 0xffffffu, DH_BOX_A, 0.42f);
+    g_lb_top = y;
     float cy = y + LB_PAD + LB_HEAD * 0.5f;
     ui_text(c, TAG_LB0 + LBT_TITLE, pkg, title, DH_LIME, LB_X + 8.f, cy, 0.78f, 0);
     if (count[0]) ui_text(c, TAG_LB0 + LBT_COUNT, pkg, count, UI_TEXT, LB_X + LB_W - 8.f, cy, 0.66f, 2); else tag_hide(c, TAG_LB0 + LBT_COUNT);
