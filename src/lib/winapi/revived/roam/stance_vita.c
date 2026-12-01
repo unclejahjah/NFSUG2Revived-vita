@@ -5,7 +5,8 @@
  * them, in the profile's MODPARTS.DAT beside it (so they go with the cloud saves both ways), and shown on that car out in the world while the .ini's Stance (Vita Settings, Mods) is on;
  * a car with none of its own is drawn as the game draws it.  A friend's come with their car's record in free roam
  * (roam_core.c RC_EXT_STANCE), and nfsu2.xyz's players' per car stances show on their cars here too.  While the Body
- * Shop or the page is open the front end's car is drawn with its stance (stance_fe_preview).
+ * Shop or the page is open the front end's car is drawn with its stance (stance_fe_preview); elsewhere in the front end
+ * (the main menu, the garage) a car of ours shown is drawn with its own (fe_car).
  *
  * The game (v1.2 NA), in the car's drawing 0x620AE0 (thiscall render info, 12 arguments, ret 0x30):
  *   - Front camber: the angle is int(7.0 [0x7A6754] * f * 65536) / 360, f = [0x7A6750] when that is not 0 (a tweak,
@@ -241,8 +242,8 @@ void stance_saved(void){
     if (g_cars.loaded && g_cars.n) save_profile("the game saved");
 }
 
-/* the player's own: the page's while it is open, else the driven car's (its car type as set: not a car traded since) */
-static const StanceV *mine(void){
+/* the .ini's Stance, read again now and then (Vita Settings may change it) */
+static int mine_on(void){
     long f = autotest_frame();
     if (g_mine_stale || f - g_mine_read >= 90 || f < g_mine_read){
         g_mine_read = f; g_mine_stale = 0;
@@ -253,8 +254,14 @@ static const StanceV *mine(void){
         if (now != g_mine_on) fprintf(stderr, "[stance] f=%ld your cars' stances: %s\n", f, now ? "on" : "off");
         g_mine_on = now;
     }
+    return g_mine_on;
+}
+/* the player's own: the page's while it is open, else the driven car's (its car type as set: not a car traded since) */
+static const StanceV *mine(void){
+    long f = autotest_frame();
+    int on = mine_on();
     if (M.open) return &M.v;
-    if (!g_mine_on) return 0;
+    if (!on) return 0;
     uint32_t h = driven();
     Entry *e = entry(h);
     const StanceV *v = e && entry_car(e) ? &e->v : 0;
@@ -263,6 +270,31 @@ static const StanceV *mine(void){
         said_h = h; said_v = v != 0;
         fprintf(stderr, "[stance] f=%ld the car driven %08x: %s\n", f, h, v ? "its stance" : e ? "its stance waits (not that car as saved)" :
                 record(h) ? "none of its own" : "no record of it");
+    }
+    return v;
+}
+
+/* the front end's car of ride `ride` (the main menu's, the garage's, ...) when it is one of the player's with a stance of
+ * its own: the career's or Quick Race's car of that car type (the driven one first).  So the main menu shows the car
+ * as it drives, not only the Body Shop.  The car lots' and dealers' cars are of the game's records, never these, unless
+ * of the same car type: those show it too while that car is shown (as the browser draws every front end car so). */
+static const StanceV *fe_car(uint32_t ride){
+    if (!mine_on() || !guest_ok(ride, 4u)) return 0;
+    uint32_t type = MR32(ride), d = driven();
+    uint32_t hs[3] = { d, MR32(G_CAREER_CAR), MR32(G_QR_CAR) };
+    const StanceV *v = 0; uint32_t got = 0;
+    for (int i = 0; i < 3 && !v; i++){
+        if (!hs[i] || (i && hs[i] == d)) continue;
+        Entry *e = entry(hs[i]);
+        uint32_t r = e ? entry_car(e) : 0;
+        /* (the record's car type at +0x20 and its parts' +8: whichever of them is the ride's car type index) */
+        if (r && (MR32(r + R_TYPE) == type || MR32(r + R_PARTS + 8u) == type)){ v = &e->v; got = hs[i]; }
+    }
+    static uint32_t said_type = 0xffffffffu, said_h = 1;
+    if (type != said_type || got != said_h){
+        said_type = type; said_h = got;
+        fprintf(stderr, "[stance] f=%ld the front end's car (type %08x): %s %08x\n", autotest_frame(), type,
+                v ? "the stance of car" : "the game's; no car of ours with a stance of that type", got);
     }
     return v;
 }
@@ -366,7 +398,9 @@ static struct {
  * Car Shop's car, while stance_fe_preview has it) */
 static const StanceV *of_drawn(uint32_t ri){
     uint32_t car = guest_rd32(ri + RI_CAR);
-    if (MR32(G_FLOW) != 6u) return g_fe_preview ? mine() : 0;   /* (the browser's page: every car the front end draws) */
+    /* the front end: the Body Shop and its page, the car driven (or the page's values); elsewhere (the main menu, the
+     * garage) the car shown when it is one of ours with a stance of its own */
+    if (MR32(G_FLOW) != 6u) return g_fe_preview ? mine() : fe_car(guest_rd32(ri + RI_RIDE));
     if (!car) return 0;
     if (car == guest_rd32(guest_rd32(SPLIT_PLAYERS_INDEX) + PL_CAR)) return mine();
     for (int k = 0; k < STANCE_FRIENDS; k++) if (g_friend_car[k] == car) return &g_friend[k];
