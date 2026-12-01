@@ -870,6 +870,7 @@ static uint32_t find_part_db(CPU *c, uint32_t type, uint32_t sl, uint32_t key, u
  * runtime/modpacks.c modpacks_for_others).
  * Returns the number of parts not found, or -1. */
 uint32_t modpacks_for_others(uint32_t key);          /* modpacks.c: a mod part's stand-in (others_mod_parts = original) */
+int roam_car_files_here(uint32_t type, const char *name);  /* roam_vita.cpp: 1 if CARS\<name>\ has the car's files here */
 /* set while a friend's look is loaded (begin_load): the car loader's texture list for it (overrides.c
  * sub_00631e20) names its engine's texture too, for an open hood (showoff.c) */
 int roam_texlist_engine;
@@ -920,6 +921,18 @@ static int build_ride_in(CPU *c, const rc_carcfg *cc, uint32_t ride, uint32_t sk
         }
         snprintf(why, (size_t)whylen, "car type %s unknown here, shown as type %u", cc->type_name, type);
         missing = -1;
+    }
+    /* a car type the game knows whose folder this game does not have: the European Corsa and Peugeot 106
+     * (types 7 and 6), which nfsu2.xyz players drive (its Extra Options' European cars are always on there) but a
+     * US game folder may lack.  The car loader would look for CARS\CORSA\GEOMETRY.BIN and find nothing, so the
+     * car is shown as a stock car of the first type, the add-on cars' stand-in. */
+    if (missing == 0 && type && types){
+        char n[20]; cstr(types + type * 0x890u, n, sizeof n);
+        if (!roam_car_files_here(type, n)){
+            snprintf(why, (size_t)whylen, "car type %s has no car folder here, shown as type 0", n);
+            type = 0;
+            missing = -1;
+        }
     }
     BR("type");
     for (uint32_t i = 0; i < 0x8f0u; i += 4) MR32(ride + i) = 0;
