@@ -53,6 +53,9 @@ extern "C" uint64_t ws_now_us(void);
 // free roam's friends on the Vita (roam_vita.cpp): what the server said ({"t":"friend",...}); weak, for builds without
 extern "C" void roam_host_friend(const char* op, const char* name, const char* st, const char* done)
     __attribute__((weak));
+// ...and friends' typed messages (op "mail", and the ones that waited, in the list's "mail") and the friends list
+extern "C" void roam_host_friend_mail(const char* from, const char* body) __attribute__((weak));
+extern "C" void roam_host_friend_list(const char* names) __attribute__((weak));
 // ...and the lines the page would show over the game (a player joined, left...): the HUD's top line there
 extern "C" void roam_host_notice(const char* text) __attribute__((weak));
 // ...and the players blocked in free roam (the .ini's Blocked), for the hello
@@ -1135,6 +1138,27 @@ private:
                         done.empty() ? "" : ", ", done.c_str());
             if (roam_host_friend)
                 roam_host_friend(op.c_str(), name.c_str(), st.c_str(), done.c_str());
+            // typed messages (nfsu2-web server-rs friends.rs: {"op":"mail","from","body","at"}; the list's "mail"
+            // brings the ones that waited) and the friends list, for the Vita's quick chat menu and chat log
+            if (op == "mail" && roam_host_friend_mail)
+                roam_host_friend_mail(m.str("from").c_str(), m.str("body").c_str());
+            if (op == "list")
+            {
+                std::string names;
+                if (const Json* friends = m.get("friends"))
+                    for (const Json& f : friends->items)
+                    {
+                        const std::string n = f.type == Json::String ? f.text : f.str("name");
+                        if (!n.empty())
+                            names += n + "\n";
+                    }
+                if (roam_host_friend_list)
+                    roam_host_friend_list(names.c_str());
+                if (const Json* mail = m.get("mail"))
+                    for (const Json& x : mail->items)
+                        if (roam_host_friend_mail && x.type == Json::Object)
+                            roam_host_friend_mail(x.str("from").c_str(), x.str("body").c_str());
+            }
         }
         else if (t == "kick" || t == "ban" || t == "rename")
         {

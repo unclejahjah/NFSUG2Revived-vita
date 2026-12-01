@@ -386,7 +386,10 @@ int roam_plat_say_pick(void){
     g_say_seen = v;
     return (int)(v & 0xffu);
 }
+/* the Vita shows what was said itself: its chat log on the left (roam_vita.cpp), no page */
+extern void roam_host_said(const char *json) __attribute__((weak));
 int roam_plat_said(const char *json){
+    if (roam_host_said){ roam_host_said(json); return 1; }
     int n = (int)strlen(json);
     if (!MB) return -1;
     if (n <= 0 || n > (int)NET_MAX_PAYLOAD) return 1;

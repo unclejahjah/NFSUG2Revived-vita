@@ -9,6 +9,7 @@
 // nfsu2.xyz. That needs network=revived.
 #include <freeroam.h>
 #include <tripcover.h>
+#include <controlspack.h>
 #include <winapi/revived.h>
 #include <lib/memmap.h>
 #include <lib/guestmodule.h>
@@ -22,6 +23,7 @@ extern "C"
 }
 #include <lib/gamepad.h>
 #include <platform/time.h>
+#include <platform/ime.h>
 #include <lib/winapp.h>
 #include <platform/log.h>
 #include <platform/cloud_saves.h>
@@ -33,13 +35,16 @@ extern "C"
 
 #include <pthread.h>
 
+#include <algorithm>
 #include <cstdarg>
+#include <cmath>
 #include <platform/sync.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <strings.h>
 #include <string>
+#include <vector>
 
 extern "C"
 {
@@ -62,11 +67,11 @@ const char* roam_vita_no_host_why(void);
 void roam_vita_cover(const char* lines);
 void roam_vita_host_room_release(void);
 int roam_host_hud_line(char* tx, int n);
-int roam_host_chat_menu(const char** keys, const char** texts, int max);
-int roam_game_chat_panel_drawn(void);
+int roam_host_chat_menu(const char** title, const char** keys, const char** texts, int max, char* hint, int hintSize);
 void roam_host_net_thread(void);
 uint64_t roam_host_run_us(void);
 void revived_link_control_send(const char* json);   // revived_link.cpp
+uint32_t roam_win_call(uint32_t fn, uint32_t ecx, uint32_t edx, int n, const uint32_t* args);
 }
 bool revived_link_ensure();
 
@@ -427,9 +432,6 @@ void roam_host_say_live(int live)
         win32::controls::setQuickChatLive(pf::ticksUs());
 }
 
-// The phrase picked last and when (the HUD's line says it for a moment: roam_host_hud_line)
-static int s_saidPhrase = -1;
-static uint64_t s_saidUs = 0;
 
 static const char* inputName(win32::controls::Input input)
 {
@@ -482,28 +484,258 @@ uint64_t roam_host_run_us(void)
     return info.runClocks;
 }
 
-// Quick chat's choices while its button is held (after 0.2 s, so that a tap passed on to the game shows nothing): each
-// one's button and phrase, for roam_game.c's box on the right of the screen (qc_panel); their count, 0 none.
-int roam_host_chat_menu(const char** keys, const char** texts, int max)
+// ---- quick chat's menu, the chat log on the left and typed messages to friends (Jah 2026-12-01) -----------------
+// The menu is a toggle (controls.cpp): its button opens it, the next press closes it. Its rows: the six phrases and
+// Add friend, each after danos's glyph of its button ($BIND_* tokens: psprompt.cpp draws them in the text's colour);
+// Select types a message. nfsu2.xyz delivers typed messages to friends only (nfsu2-web server-rs friends.rs, the
+// browser's messages.ts): to the friend whose message came last, within ReplyUs, else the menu asks whom first
+// ("Message who?", the friends list's first six on the phrase buttons). What is said near the player (quick chat)
+// and the messages show in the log on the left (roam_game.c cl_panel), the player's name and the text, apart from the
+// game's line at the top.
+static const uint64_t ReplyUs = 120000000;
+static const size_t MessageMax = 120;   // the server's PAGE_MSG_LEN
+static pthread_mutex_t s_chatLock = PTHREAD_MUTEX_INITIALIZER;
+struct ChatLine
+{
+    std::string name, text;
+    int kind;               // ROAM_CHAT_*: 0 quick chat, 1 a friend's message, 2 the player's own, 3 a note
+    uint64_t until;
+};
+static std::vector<ChatLine> s_chatLog;          // oldest first, at most ChatMax
+static const size_t ChatMax = 6;
+static std::vector<std::string> s_friendNames;   // the friends list (op "list"), asked for when the menu opens
+static std::string s_replyTo;                    // whose message came last, and when
+static uint64_t s_replyAt = 0;
+static uint64_t s_listAskedAt = 0;
+static bool s_pickFriend = false;                // the menu shows "Message who?"
+static std::vector<std::string> s_pickNames;
+static std::string s_typingTo;                   // the keyboard is up for a message to them
+static uint64_t s_menuOpenSeen = 0;
+static int s_messageId = 0;
+
+static void chatAdd(const std::string& name, const std::string& text, int kind)
+{
+    const uint64_t now = pf::ticksUs();
+    uint64_t ms = 8000;
+    if (kind == 1 || kind == 2)
+        ms = std::min<uint64_t>(15000, 8000 + 60 * text.size());
+    pthread_mutex_lock(&s_chatLock);
+    s_chatLog.push_back({ name, text, kind, now + ms * 1000 });
+    while (s_chatLog.size() > ChatMax)
+        s_chatLog.erase(s_chatLog.begin());
+    pthread_mutex_unlock(&s_chatLock);
+}
+
+static const char* bindToken(win32::controls::Input input)
+{
+    using namespace win32::controls;
+    switch (input)
+    {
+    case Cross: return "$BIND_CROSS$";
+    case Circle: return "$BIND_CIRCLE$";
+    case Square: return "$BIND_SQUARE$";
+    case Triangle: return "$BIND_TRIANGLE$";
+    case L: return "$BIND_L$";
+    case R: return "$BIND_R$";
+    case DpadUp: return "$BIND_DPAD_UP$";
+    case DpadDown: return "$BIND_DPAD_DOWN$";
+    case DpadLeft: return "$BIND_DPAD_LEFT$";
+    case DpadRight: return "$BIND_DPAD_RIGHT$";
+    default: return inputName(input);
+    }
+}
+
+static void askFriendList(uint64_t now)
+{
+    if (s_listAskedAt && now - s_listAskedAt < 20000000)
+        return;
+    s_listAskedAt = now ? now : 1;
+    revived_link_control_send("{\"t\":\"friend\",\"op\":\"list\"}");
+}
+
+// The menu's rows for roam_game.c's box under the Bank (qc_panel): the title, each row's glyph token and text, and
+// the hint under them; their count, 0 when the menu is closed.
+int roam_host_chat_menu(const char** title, const char** keys, const char** texts, int max, char* hint, int hintSize)
 {
     if (!optOn(roam_opt("NFSU2_ROAM_SAY")))
         return 0;
-    const uint64_t now = pf::ticksUs(), held = win32::controls::quickChatHeldSince();
-    if (!held || now - held < 200000)
+    const uint64_t now = pf::ticksUs(), open = win32::controls::quickChatHeldSince();
+    if (!open)
+    {
+        s_pickFriend = false;
+        s_menuOpenSeen = 0;
         return 0;
+    }
+    if (open != s_menuOpenSeen)
+    {
+        s_menuOpenSeen = open;
+        s_pickFriend = false;
+        askFriendList(now);
+    }
     win32::controls::Input slots[7];
     win32::controls::quickChatSlots(slots);
+    const int button = win32::controls::quickChatButton();
+    const char* close = button >= 0 ? bindToken(win32::controls::Input(button)) : "Select";
     int n = 0;
+    if (s_pickFriend)
+    {
+        *title = "MESSAGE WHO?";
+        for (int i = 0; i < 6 && i < int(s_pickNames.size()) && n < max; ++i)
+        {
+            keys[n] = bindToken(slots[i]);
+            texts[n] = s_pickNames[size_t(i)].c_str();
+            ++n;
+        }
+        snprintf(hint, size_t(hintSize), "%s Close", close);
+        return n;
+    }
+    *title = "QUICK CHAT";
     for (int i = 0; i < 7 && n < max; ++i)
     {
         const char* text = i == 6 ? "Add friend" : roam_game_phrase(slotPhrase(i));
         if (!text)
             continue;
-        keys[n] = inputName(slots[i]);
+        keys[n] = bindToken(slots[i]);
         texts[n] = text;
         ++n;
     }
+    if (button >= 0)
+        snprintf(hint, size_t(hintSize), "%s Close     $BIND_SELECT$ Message", close);
+    else
+        snprintf(hint, size_t(hintSize), "Let go of Select to close");
     return n;
+}
+
+// The log's lines for roam_game.c's box on the left (cl_panel), oldest first: name, text and kind; their count.
+int roam_host_chat_log(char (*names)[24], char (*texts)[124], int* kinds, int max)
+{
+    const uint64_t now = pf::ticksUs();
+    pthread_mutex_lock(&s_chatLock);
+    while (!s_chatLog.empty() && s_chatLog.front().until <= now)
+        s_chatLog.erase(s_chatLog.begin());
+    int n = 0;
+    const size_t first = s_chatLog.size() > size_t(max) ? s_chatLog.size() - size_t(max) : 0;
+    for (size_t i = first; i < s_chatLog.size(); ++i, ++n)
+    {
+        snprintf(names[n], 24, "%s", s_chatLog[i].name.c_str());
+        snprintf(texts[n], 124, "%s", s_chatLog[i].text.c_str());
+        kinds[n] = s_chatLog[i].kind;
+    }
+    pthread_mutex_unlock(&s_chatLock);
+    return n;
+}
+
+// roam_web.c roam_plat_said: a phrase said near the player, or the player's own ({"id","name","p","me"...})
+void roam_host_said(const char* json)
+{
+    const std::string p = jsonField(json, "p"), me = jsonField(json, "me"), no = jsonField(json, "no");
+    const char* text = p.empty() ? nullptr : roam_game_phrase(atoi(p.c_str()));
+    if (!text || no == "1")
+        return;
+    chatAdd(me == "1" ? "You" : jsonField(json, "name"), text, me == "1" ? 2 : 0);
+}
+
+// revived_link.cpp: a friend's typed message (one that waited comes with the list)
+void roam_host_friend_mail(const char* from, const char* body)
+{
+    if (!from || !*from || !body || !*body)
+        return;
+    chatAdd(from, body, 1);
+    pthread_mutex_lock(&s_chatLock);
+    s_replyTo = from;
+    s_replyAt = pf::ticksUs();
+    pthread_mutex_unlock(&s_chatLock);
+    roam_log("[roam] chat: a message from %s (%u characters)", from, unsigned(strlen(body)));
+}
+
+void roam_host_friend_list(const char* names)
+{
+    std::vector<std::string> list;
+    std::string cur;
+    for (const char* p = names; p && *p; ++p)
+    {
+        if (*p == '\n')
+        {
+            if (!cur.empty())
+                list.push_back(cur);
+            cur.clear();
+        }
+        else
+            cur += *p;
+    }
+    if (!cur.empty())
+        list.push_back(cur);
+    pthread_mutex_lock(&s_chatLock);
+    s_friendNames = list;
+    pthread_mutex_unlock(&s_chatLock);
+    roam_log("[roam] chat: %u friend(s) listed", unsigned(list.size()));
+}
+
+// The keyboard for a message to name (the menu closes); false when it could not open.
+static bool startMessage(const std::string& name)
+{
+    char title[64];
+    snprintf(title, sizeof title, "Message %s", name.c_str());
+    win32::controls::closeQuickChat();
+    s_pickFriend = false;
+    if (!win32::Gamepad::requestText(title, "", uint32_t(MessageMax), false))
+    {
+        chatAdd("", "The keyboard is busy: try again", 3);
+        return false;
+    }
+    s_typingTo = name;
+    roam_log("[roam] chat: the keyboard opens for a message to %s", name.c_str());
+    return true;
+}
+
+// Select with the menu open: a reply to the last message, the one friend, else "Message who?".
+static void chatText()
+{
+    const uint64_t now = pf::ticksUs();
+    pthread_mutex_lock(&s_chatLock);
+    const std::string reply = s_replyAt && now - s_replyAt < ReplyUs ? s_replyTo : std::string();
+    const std::vector<std::string> friends = s_friendNames;
+    pthread_mutex_unlock(&s_chatLock);
+    if (!reply.empty())
+        startMessage(reply);
+    else if (friends.size() == 1)
+        startMessage(friends[0]);
+    else if (friends.empty())
+    {
+        askFriendList(0);
+        chatAdd("", "Typed messages go to friends: add one first (nose to nose, then Add friend)", 3);
+        win32::controls::closeQuickChat();
+    }
+    else
+    {
+        s_pickNames.assign(friends.begin(), friends.begin() + long(std::min<size_t>(6, friends.size())));
+        s_pickFriend = true;
+    }
+}
+
+// The keyboard's answer: the message goes ({"t":"friend","op":"msg"}; the server's answer comes to roam_host_friend)
+static void messageFrame()
+{
+    if (s_typingTo.empty())
+        return;
+    char text[pf::ime::MaxTextLength + 1];
+    const win32::Gamepad::TextResult r = win32::Gamepad::takeText(text, sizeof text);
+    if (r == win32::Gamepad::TextPending || r == win32::Gamepad::TextNone)
+        return;
+    const std::string to = s_typingTo;
+    s_typingTo.clear();
+    std::string body = text;
+    while (!body.empty() && (body.back() == ' ' || body.back() == '\n'))
+        body.pop_back();
+    if (r != win32::Gamepad::TextConfirmed || body.empty())
+        return;
+    if (body.size() > MessageMax)
+        body.resize(MessageMax);
+    const std::string msg = "{\"t\":\"friend\",\"op\":\"msg\",\"name\":" + jsonText(to) + ",\"body\":" + jsonText(body)
+                            + ",\"id\":\"v" + std::to_string(++s_messageId) + "\"}";
+    revived_link_control_send(msg.c_str());
+    chatAdd("You", body, 2);
+    roam_log("[roam] chat: a message to %s (%u characters)", to.c_str(), unsigned(body.size()));
 }
 
 // ---- notices: the page's lines over the game (a player joined free roam, left, went into a race; a lobby nearby)
@@ -574,33 +806,9 @@ static int noticeLine(char* tx, int n, uint64_t now)
 
 int roam_host_hud_line(char* tx, int n)
 {
-    if (!optOn(roam_opt("NFSU2_ROAM_SAY")))
-        return 0;
-    const uint64_t now = pf::ticksUs(), held = win32::controls::quickChatHeldSince();
-    if (held && now - held >= 200000 && !roam_game_chat_panel_drawn())   // (the box could not be made: the old line)
-    {
-        win32::controls::Input slots[7];
-        win32::controls::quickChatSlots(slots);
-        int at = snprintf(tx, size_t(n), "Quick chat:");
-        for (int i = 0; i < 7 && at < n - 1; ++i)
-        {
-            const int phrase = i < 6 ? slotPhrase(i) : -1;
-            const char* text = i == 6 ? "Add friend" : roam_game_phrase(phrase);
-            if (!text)
-                continue;
-            at += snprintf(tx + at, size_t(n - at), "%s %s %s", i ? " /" : "", inputName(slots[i]), text);
-        }
-        return 1;
-    }
-    if (s_saidPhrase >= 0 && now - s_saidUs < 2000000)
-    {
-        const char* text = roam_game_phrase(s_saidPhrase);
-        if (text)
-        {
-            snprintf(tx, size_t(n), "You: %s", text);
-            return 1;
-        }
-    }
+    // (quick chat's menu is its box under the Bank, what was said is in the log on the left: nothing here now)
+    (void)tx;
+    (void)n;
     return 0;
 }
 
@@ -706,7 +914,17 @@ extern "C" int roam_host_notice_line(char* tx, int n)
 
 int roam_host_say_pick(void)
 {
+    messageFrame();
+    if (win32::Gamepad::takeChatText())
+        chatText();
     const int slot = win32::Gamepad::takeSayChord();
+    if (s_pickFriend)
+    {
+        if (slot >= 0 && slot < int(s_pickNames.size()))
+            startMessage(s_pickNames[size_t(slot)]);
+        s_pickFriend = slot < 0 && win32::controls::quickChatHeldSince();
+        return -1;
+    }
     if (slot == 6)
     {
         friendAdd();
@@ -714,13 +932,7 @@ int roam_host_say_pick(void)
     }
     if (slot < 0 || slot > 5)
         return -1;
-    const int phrase = slotPhrase(slot);
-    if (phrase >= 0)
-    {
-        s_saidPhrase = phrase;
-        s_saidUs = pf::ticksUs();
-    }
-    return phrase;
+    return slotPhrase(slot);
 }
 
 // roam_game.c bump_page through roam_web.c roam_plat_friend: the noses touch ("on":1) or parted ("on":0)
@@ -772,6 +984,23 @@ void roam_host_friend(const char* op, const char* name, const char* st, const ch
              && (sameName(name, s_friend.name) || sameName(name, s_friend.claimed)))
         s_friend.st = op;
     pthread_mutex_unlock(&s_friendLock);
+    if (!strcmp(op, "msg") && *done && strcmp(done, "sent"))
+    {
+        // a typed message's answer (friends.rs): kept waits for the friend (offline), the rest did not go
+        char line[96];
+        const char* why = !strcmp(done, "kept")  ? nullptr
+                        : !strcmp(done, "none")  ? "not your friend"
+                        : !strcmp(done, "off")   ? "they take no messages"
+                        : !strcmp(done, "full")  ? "their inbox is full"
+                        : !strcmp(done, "claim") ? "messages need a claimed name (passphrase)"
+                        : !strcmp(done, "rate")  ? "too many at once"
+                        : done;
+        if (why)
+            snprintf(line, sizeof line, "Message to %s not sent: %s", name, why);
+        else
+            snprintf(line, sizeof line, "%s is away: they get your message later", name);
+        chatAdd("", line, 3);
+    }
     if (!strcmp(op, "asks"))
         roam_log("[roam] friends: %s wants to be friends (nose to nose, then %s)", name, friendKeys());
     else if (!strcmp(op, "friends") || (!strcmp(op, "add") && !strcmp(done, "friends")))
@@ -838,6 +1067,81 @@ extern "C" int roam_host_horn_button(int* lit)
         return 0;
     *lit = win32::controls::hornHeld() ? 1 : 0;
     return 1;
+}
+
+// The HORN touch button's picture (Jah 2026-12-01: "the shape of a horn"): an air horn pointing right with two sound
+// waves, drawn here as a 64 x 64 white DXT3 texture (its alpha the shape, 4 x 4 samples a texel) and loaded as a
+// texture pack of its own (controlspack, the game's chunk loader 0x577AB0) the first time free roam's HUD draws the
+// button. roam_game.c hb_draw tints it red; 0 until loaded (it draws the old disc then).
+static bool hornShape(float x, float y)
+{
+    const float dy = std::fabs(y - 32.0f);
+    if (x >= 5.0f && x <= 13.0f && dy <= 6.0f)                       // the mouthpiece
+        return !(x < 7.0f && dy > 4.0f) || (x - 7.0f) * (x - 7.0f) + (dy - 4.0f) * (dy - 4.0f) <= 4.0f;
+    if (x > 13.0f && x <= 24.0f && dy <= 3.0f)                       // the neck
+        return true;
+    if (x > 24.0f && x <= 44.0f)                                      // the bell, flaring
+    {
+        const float t = (x - 24.0f) / 20.0f;
+        return dy <= 3.0f + 13.0f * t * t;
+    }
+    if (x > 44.0f && x <= 47.0f && dy <= 17.0f)                      // its rim
+        return true;
+    if (x > 48.5f)                                                    // two sound waves
+    {
+        const float r = std::sqrt((x - 46.0f) * (x - 46.0f) + dy * dy);
+        if (dy > (x - 46.0f) * 1.05f)
+            return false;
+        return (r >= 7.5f && r <= 10.0f) || (r >= 13.0f && r <= 15.5f);
+    }
+    return false;
+}
+
+static std::vector<uint8_t> hornTexels()
+{
+    const int Size = 64, Blocks = Size / 4;
+    std::vector<uint8_t> out(size_t(Blocks * Blocks * 16), 0);
+    for (int by = 0; by < Blocks; ++by)
+        for (int bx = 0; bx < Blocks; ++bx)
+        {
+            uint8_t* b = &out[size_t((by * Blocks + bx) * 16)];
+            for (int i = 0; i < 16; ++i)
+            {
+                const int px = bx * 4 + i % 4, py = by * 4 + i / 4;
+                int in = 0;
+                for (int s = 0; s < 16; ++s)
+                    in += hornShape(float(px) + (float(s % 4) + 0.5f) / 4.0f, float(py) + (float(s / 4) + 0.5f) / 4.0f) ? 1 : 0;
+                const int a = (in * 15 + 8) / 16;
+                b[i / 2] |= uint8_t(a << ((i & 1) * 4));
+            }
+            b[8] = b[9] = b[10] = b[11] = 0xFF;   // both colours white, every texel the first
+        }
+    return out;
+}
+
+extern "C" uint32_t roam_host_horn_texture(void)
+{
+    static const char* const Name = "ROAM_HORN_ICON";
+    static int s_state = 0;   // 1 loaded, -1 could not be
+    if (!s_state)
+    {
+        s_state = -1;
+        const std::vector<uint8_t> texels = hornTexels();
+        const std::vector<uint8_t> pack = ug2::controlspack::buildPack(Name, texels.data(), texels.size(), 64, 64);
+        win32::MemMap* map = nfsu2_guest_base ? new win32::MemMap(x86::reg32(pack.size())) : nullptr;
+        const x86::reg32 at = map ? map->getBlockStart() : 0;
+        if (at && s_app && s_cpu)
+        {
+            memcpy(nfsu2_guest_base + at, pack.data(), pack.size());
+            const uint32_t args[2] = { at, uint32_t(pack.size()) };
+            roam_win_call(0x00577AB0u, 0, 0, 2, args);
+            s_state = 1;
+            pf::logInfo("roam: horn button picture loaded (%u bytes)", unsigned(pack.size()));
+        }
+        else
+            pf::logError("roam: horn button picture not loaded: no guest memory or no game call yet");
+    }
+    return s_state > 0 ? ug2::controlspack::nameHash(Name) : 0;
 }
 
 // the game's Master Volume (its Audio options: G_VOLUMES +0, a float 0 .. 1), which every horn follows

@@ -130,6 +130,8 @@ public:
     static bool takeSettingsRequest();
     // Once after a quick chat chord (Select + Down, Left, Right, Cross, Circle, Square): its slot 0-5, else -1.
     static int takeSayChord();
+    // True once after Select was pressed with quick chat's menu open (a typed message). Any thread.
+    static bool takeChatText();
     // A key pressed for the game by host code (free roam's races driving the game's menus: Enter, Escape, Left):
     // queued like typed text, down then up, and while it is queued the pad holds no keys or buttons. Any thread.
     static void tapKey(const controls::KeyCode& key);
