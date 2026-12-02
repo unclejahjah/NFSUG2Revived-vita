@@ -118,10 +118,8 @@ const struct { const char *name, *key, *def; } Opts[] = {
     { "NFSU2_ROAM_DUELS",       "Outruns",     "1" },
     { "NFSU2_ROAM_MPRACES",     "Races",       "1" },
     // the game's own ring on the ground at each race spot with no marker of the game's (won, or not open in the
-    // career): the race type's ring, another while a lobby is open there
+    // career): always the race type's own ring, lobby or not
     { "NFSU2_ROAM_RACE_RINGS",  "RaceRings",   "1" },
-    // ...and the game's ring effect played at one with a lobby open (an effect group's name; empty: the race's own)
-    { "NFSU2_ROAM_RING_LOBBY",  "RingLobby",   "XEE_WORLD_CHALLENGE" },
     { "NFSU2_ROAM_SAY",         "QuickChat",   "1" },
     // horns between players: yours (dual, single, truck, train, klaxon, cucaracha, clown, trombone, sputter; off: none,
     // the others' still heard), and the other players' engines, nitrous and hydraulics heard from their cars
