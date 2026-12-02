@@ -307,8 +307,9 @@ int takeShowoffPresses()
 }
 
 static std::atomic<bool> s_hornHeld{false};
-// the HORN touch button's zone, panel pixels (960 x 544): a little larger than the red disc drawn (middle 937, 318, 34 across)
-static const float HornTouchX0 = 896.0f, HornTouchY0 = 290.0f, HornTouchY1 = 350.0f;
+// the HORN touch button's zone, panel pixels (960 x 544): a little larger than the horn drawn (middle 929, 340, about 41
+// across; Jah 2026-12-02: moved closer to the N2O meter from 937, 318)
+static const float HornTouchX0 = 890.0f, HornTouchY0 = 312.0f, HornTouchY1 = 368.0f;
 static std::atomic<uint64_t> s_hornLiveUs{0};
 
 void setHornLive(uint64_t nowUs)

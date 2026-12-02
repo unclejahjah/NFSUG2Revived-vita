@@ -6285,8 +6285,9 @@ static void dh_draw(CPU *c, uint32_t pkg){
 /* The HORN touch button (Jah 2026-11-26: the horn off D-pad Left, a small button on the screen; "a circular red
  * button with no text"): just above the N2O meter on the screen's right edge, a red disc (ui_panel's white pieces,
  * tinted, its corners' rounds meeting: as wide as tall and no taller than 2 x UI_R), brighter while it honks.
- * controls.cpp takes a touch there (HornTouch*: 896..960, 290..350 of the 960 x 544 panel); its middle here at
- * 937, 318 of the panel, in HUD units from the right edge (widescreen place 2: 544 / 480 to the pixel) */
+ * controls.cpp takes a touch there (HornTouch*: 890..960, 312..368 of the 960 x 544 panel); its middle here at
+ * 929, 340 of the panel, in HUD units from the right edge (widescreen place 2: 544 / 480 to the pixel).  Jah
+ * 2026-12-02: a little closer to the N2O meter (was 937, 318) */
 #ifdef ROAM_HORN_BUTTON
 static int g_hb_drawn;
 static void hb_hide(CPU *c){ ui_hide_imgs(c, FL_HB, FL_HBN); g_hb_drawn = 0; }
@@ -6294,7 +6295,7 @@ static void hb_draw(CPU *c, uint32_t pkg){
     extern int roam_host_horn_button(int *lit);
     int lit = 0;
     if (!roam_host_horn_button(&lit)){ if (g_hb_drawn) hb_hide(c); return; }
-    const float k = 480.f / 544.f, d = 30.f, cx = 640.f - (960.f - 937.f) * k, cy = 318.f * k;
+    const float k = 480.f / 544.f, d = 30.f, cx = 640.f - (960.f - 929.f) * k, cy = 340.f * k;
     /* Jah 2026-12-01: the button in the shape of a horn: roam_vita.cpp's picture of one (an air horn and two sound
      * waves, white, tinted red here), a black copy a little down and right behind it so that it reads on a bright
      * street; the disc only while the picture is not there */
