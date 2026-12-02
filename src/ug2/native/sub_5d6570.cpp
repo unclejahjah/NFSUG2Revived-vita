@@ -6,6 +6,10 @@
 #include <platform/cached.h>
 #include <platform/config.h>
 #include <scenery.h>
+#include <visibility.h>
+#ifdef DEV_TOOLS
+#include "../../dev/draw_objects.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -85,12 +89,36 @@ void body(win32::WinApplication* app, x86::CPU& cpu)
     const x86::reg32 sec = cpu.ecx;
     const x86::reg32 ci = rc::ld32(entry + 0x8);
     const x86::reg32 inst = rc::ld32(sec + 0x20) + (rc::ld32(entry + 0x4) << 6);
+#ifdef DEV_TOOLS
+    if (drawobj::on())
+        drawobj::noteInstance(sec, rc::ld32(entry + 0x4), inst, ci);
+#endif
+    if (visibility::g_on && visibility::hidden(sec, rc::ld32(entry + 0x4), inst, ci))
+    {
+        SCENE_STATS(
+            if (scenery::logging())
+                ++scenery::g_counters.visibilityCulled;)
+        return leave();
+    }
     const int32_t ex = int32_t(rc::ld32(ci + 0x84));
+    bool precullHidden = false;
+    SCENE_STATS(
+        if (scenery::logging())
+        {
+            const x86::reg32 cam = rc::ld32(ci + 0x40);
+            const int view = cam != 0x832e50 && cam != 0x832ec0;
+            ++scenery::g_counters.precullCalls[view];
+            scenery::g_counters.precullCells[view] += ex >= 0;
+        })
     if (ex >= 0)
     {
         const x86::reg32 off = (rc::ld32(inst + 0x1c) << 7) + x86::reg32(ex >> 3);
         if (rc::ld8(rc::ld32(sec + 0x30) + off) & (1u << (ex & 7)))
-            return leave();
+        {
+            if (!scenery::logging())
+                return leave();
+            precullHidden = true;   // scene log: carried to the frustum test to count the on-screen ones
+        }
     }
     if (rc::ld8(ci + 0x44) & uint8_t(uint8_t(rc::ld16(inst + 0x1a)) ^ 0x60))
         return leave();
@@ -137,6 +165,15 @@ void body(win32::WinApplication* app, x86::CPU& cpu)
     const int32_t px = int32_t(cpu.eax);
     if (px <= 1)
         return leave();
+    if (precullHidden)
+    {
+        SCENE_STATS(
+            const x86::reg32 cam = rc::ld32(ci + 0x40);
+            const int view = cam != 0x832e50 && cam != 0x832ec0;
+            ++scenery::g_counters.precullInView[view];
+            scenery::g_counters.precullPolys[view] += polys(rc::ld32(info + 0x34));)
+        return leave();
+    }
 
     const scenery::Settings& set = scenery::g_settings;
     const x86::reg32 camera = rc::ld32(ci + 0x40);

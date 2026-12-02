@@ -1,6 +1,10 @@
 // Start-up of the recompiled SPEED2.EXE: the folders, the checked executable loaded into the guest arena, the
 // display, the guest registry and file system, then the game's entry point.
 
+#include "visibility.h"
+#ifdef DEV_TOOLS
+#include "../dev/draw_objects.h"
+#endif
 #include "audio_cull.h"
 #include "audio_defer.h"
 #include "audio_mixer.h"
@@ -27,6 +31,8 @@
 #include "textentry.h"
 #include "options_menu.h"
 #include "menu_entry.h"
+#include "language.h"
+#include "game_folder.h"
 
 #include <lib/file.h>
 #include <lib/memmap.h>
@@ -34,6 +40,7 @@
 #include <lib/registry.h>
 #include <platform/config.h>
 #include <platform/crashlog.h>
+#include <platform/switches.h>
 #include <platform/cores.h>
 #include <platform/gxm.h>
 #include <platform/log.h>
@@ -49,6 +56,7 @@
 #include <mmx.h>
 #include <ug2.h>
 #include <ug2_layout.h>
+#include <lib/guestmodule.h>
 #include <winapi/d3d9_native.h>
 #include <winapi/kernel32.h>
 #ifdef __vita__
@@ -119,7 +127,7 @@ std::string join(const std::string& folder, const char* name)
 Folders folders(int, char**)
 {
     Folders f;
-    f.game = f.data = "ux0:data/NeedForSpeedUnderground2";
+    f.game = f.data = ug2::gameFolder();
     f.config = join(f.game, "NeedForSpeedUnderground2.cfg");
     f.log = join(f.game, "NeedForSpeedUnderground2.log");
     mkdir("ux0:data", 0777);
@@ -224,6 +232,8 @@ std::vector<win32::Section> imageSections(const std::vector<uint8_t>& image)
         sections.push_back(win32::Section{ image.data() + s.fileOffset, s.address, std::min(s.rawSize, size) });
         sections.push_back(win32::Section{ nullptr, s.address, size });
     }
+    // The range of the translated DLLs (server.dll), zero until LoadLibraryA maps one (lib/guestmodule.cpp).
+    sections.push_back(win32::Section{ nullptr, win32::ModuleRangeBegin, win32::ModuleRangeEnd - win32::ModuleRangeBegin });
     return sections;
 }
 
@@ -238,10 +248,15 @@ int main(int argc, char** argv)
     // A shader compile request (tools/shadercomp/vita_compile.py) runs instead of the game.
     if (shadercomp::runIfRequested("ux0:data/NeedForSpeedUnderground2/shaders"))
         sceKernelExitProcess(0);
-    scePowerSetArmClockFrequency(444);
-    scePowerSetBusClockFrequency(222);
-    scePowerSetGpuClockFrequency(222);
-    scePowerSetGpuXbarClockFrequency(166);
+    // The highest clocks an app may set itself; never lower ones a clock plugin already set (500 MHz and the like).
+    if (scePowerGetArmClockFrequency() < 444)
+        scePowerSetArmClockFrequency(444);
+    if (scePowerGetBusClockFrequency() < 222)
+        scePowerSetBusClockFrequency(222);
+    if (scePowerGetGpuClockFrequency() < 222)
+        scePowerSetGpuClockFrequency(222);
+    if (scePowerGetGpuXbarClockFrequency() < 166)
+        scePowerSetGpuXbarClockFrequency(166);
 #endif
     const Folders f = folders(argc, argv);
 #ifdef __vita__
@@ -264,16 +279,16 @@ int main(int argc, char** argv)
     const bool cfgRead = pf::Config::load(f.config.c_str());
 #endif
 #ifdef __vita__
-    pf::logSetConsole(pf::Config::getBool("console_log", false));
+    pf::logSetConsole(NFSU_DEV_BOOL("console_log", false));
 #else
-    pf::logSetConsole(pf::Config::getBool("console_log", true));
+    pf::logSetConsole(NFSU_DEV_BOOL("console_log", true));
 #endif
 #ifdef __vita__
     pf::logSetInfo(pf::Config::getBool("log_info", false));
 #else
     pf::logSetInfo(pf::Config::getBool("log_info", true));
 #endif
-    pf::logSetDeferred(pf::Config::getBool("log_async", true));
+    pf::logSetDeferred(NFSU_DEV_BOOL("log_async", true));
 #ifdef __vita__
     pf::crashlog::install();
 #endif
@@ -287,8 +302,8 @@ int main(int argc, char** argv)
             pf::logError("%s", line.c_str());
         ug2::notice::show(notices);
     }
-    rc::g_promoteLo = x86::reg32(pf::Config::getInt("promote_lo", 0));
-    rc::g_promoteSpan = x86::reg32(pf::Config::getInt("promote_hi", -1)) - rc::g_promoteLo;
+    NFSU_DEV_SET(rc::g_promoteLo, x86::reg32(NFSU_DEV_INT("promote_lo", 0)));
+    NFSU_DEV_SET(rc::g_promoteSpan, x86::reg32(NFSU_DEV_INT("promote_hi", -1)) - rc::g_promoteLo);
 #ifdef DEV_SETTINGS
     pf::logInfo("build switches: native functions %d, audio fast paths %d, render fast paths %d, each key can be set "
                 "in the settings file (DEV_SETTINGS)", NATIVE_FUNCTIONS, AUDIO_FAST_PATHS, RENDER_FAST_PATHS);
@@ -314,12 +329,13 @@ int main(int argc, char** argv)
     std::vector<win32::Section> sections = imageSections(image);
     if (!pf::gxm::Device::get().init())
         pf::fatal("graphics initialisation failed");
-    if (pf::Config::getBool("gxm_program_list", true))
+    if (NFSU_DEV_BOOL("gxm_program_list", true))
         pf::gxm::Device::get().usePrograms(join(f.data, "gxm_programs.bin").c_str());
 
     win32::File::setDataDirectory((f.data + "/").c_str());
     win32::File::setCdDirectory((f.game + "/").c_str());
     win32::registry::load(join(f.data, "registry.txt").c_str());
+    ug2::language::configure(f.game);
     win32::kernel32::setModulePath(GuestExePath);
     win32::kernel32::setResourceSection(ug2::layout::imageBase, ug2::layout::resourceSection);
     ug2::bankcode::install();
@@ -345,9 +361,13 @@ int main(int argc, char** argv)
         ug2::textures::configure(app);
         win32::memlog::configure(ug2::frontend::frameCounter);
         ug2::scenery::configure();
+        ug2::visibility::configure();
         ug2::offload::configure();
 #ifdef DEV_TOOLS
-        if (pf::Config::getBool("d3d_record_test", false))
+        ug2::drawobj::configure();
+        if (ug2::drawobj::baking())
+            ug2::visibility::g_on = false;
+        if (NFSU_DEV_BOOL("d3d_record_test", false))
             ug2::dev::recordTest();
 #endif
         ug2::movies::configure(app);

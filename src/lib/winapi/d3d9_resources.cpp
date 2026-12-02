@@ -5,8 +5,10 @@
 
 #include <winapi/d3d9_internal.h>
 #include <winapi/d3d9_probe.h>
+#include <lib/heap.h>
 #include <platform/cached.h>
 #include <platform/config.h>
+#include <platform/switches.h>
 #include <platform/gxm.h>
 #include <platform/log.h>
 #include <platform/perf.h>
@@ -38,7 +40,7 @@ x86::reg32 guestOf(Object* object)
 // Setting texture_async=off: unlocks swizzle on the game thread.
 bool asyncUploads()
 {
-    return pf::cachedStatic([] { return pf::Config::getBool("texture_async", true); });
+    return NFSU_DEV_BOOL_CACHED("texture_async", true);
 }
 
 // Game thread: waits until the upload is done.
@@ -163,12 +165,21 @@ struct KeptLevels
         pf::perf::uploadCache(bytes, count);
     }
 
+    // Kept texture levels first, then the heap's kept track streamer block (lib/heap.cpp).
     static bool reclaim()
     {
         KeptLevels& k = get();
-        pf::LwLockGuard guard(k.mutex);
-        if (!k.oldest)
-            return false;
+        {
+            pf::LwLockGuard guard(k.mutex);
+            if (k.oldest)
+                return dropAll(k);
+        }
+        return heap::letGoKept();
+    }
+
+    // mutex held.
+    static bool dropAll(KeptLevels& k)
+    {
         pf::logInfo("d3d9: guest memory exhausted, %u kept texture levels (%u bytes) dropped", k.count, k.bytes);
         while (k.oldest)
             k.drop(k.oldest, true);
@@ -216,14 +227,15 @@ void Texture::keep(uint32_t index, MemMap* memory, uint32_t ticket)
 
 // ---- Texture -------------------------------------------------------------------------------------------------------
 
-Texture::Texture(Device* device, const render::TextureDesc& desc, DWORD format, DWORD usage, DWORD pool)
+Texture::Texture(Device* device, const render::TextureDesc& desc, DWORD format, DWORD usage, DWORD pool, bool proxy)
     :   Object(desc.cube ? KindCubeTexture : KindTexture)
     ,   m_device(device)
     ,   m_desc(desc)
     ,   m_format(format)
     ,   m_usage(usage)
     ,   m_pool(pool)
-    ,   m_storage(gpu().createTexture(desc))
+    ,   m_storage(proxy ? nullptr : gpu().createTexture(desc))
+    ,   m_proxy(proxy)
 {
     device->addRef();
     KeptLevels::get();
@@ -260,7 +272,19 @@ Texture::~Texture()
         delete surface;
     if (m_storage)
         gpu().release(m_storage);
+    if (m_lender)
+        m_lender->release();
     m_device->release();
+}
+
+void Texture::lend(Texture* source)
+{
+    if (source == m_lender)
+        return;
+    source->addRef();
+    if (m_lender)
+        m_lender->release();
+    m_lender = source;
 }
 
 void Texture::fillDesc(UINT level, D3DSURFACE_DESC* desc) const
@@ -592,6 +616,8 @@ Surface::~Surface()
 {
     if (m_role == RoleDepth && m_depth)
         gpu().release(m_depth);
+    if (m_depthListed)
+        m_device->forgetDepth(this);
 }
 
 void Surface::setContainer(Texture* texture, uint32_t face, uint32_t level)

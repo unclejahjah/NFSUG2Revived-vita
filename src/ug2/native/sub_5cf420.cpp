@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <atomic>
 #include <offload.h>
+#ifdef DEV_TOOLS
+#include "../../dev/draw_objects.h"
+#endif
 #include <winapi/d3d9_probe.h>
 #include <scenery.h>
 #include <winapi/d3d9_native.h>
@@ -569,7 +572,15 @@ bool drawEntry(win32::WinApplication* app, x86::CPU& cpu, State& s, reg32 list)
         return true;
     }
     offload::entryBegin(entry);
+#ifdef DEV_TOOLS
+    if (drawobj::on())
+        drawobj::entryBegin(entry);
+#endif
     const bool ok = drawEntryBody(app, cpu, s, list);
+#ifdef DEV_TOOLS
+    if (drawobj::on())
+        drawobj::entryEnd();
+#endif
     offload::entryEnd();
     stepEnd(cpu);
     return ok;
@@ -1303,7 +1314,7 @@ void unloadNotice(const char* what, reg32 from, reg32 size, uint32_t kind, bool 
 void unloadPoison(uint32_t kind, reg32 from, reg32 size)
 {
 #ifdef DEV_TOOLS
-    static const uint32_t kinds = uint32_t(pf::Config::getInt("offload_unload_poison", 0));
+    static const uint32_t kinds = uint32_t(NFSU_DEV_INT("offload_unload_poison", 0));
     if (!(kinds & kind) || s_serial.load() == 0)
         return;
     for (reg32 at = (from + 3) & ~3u; at + 4 <= from + size; at += 4)

@@ -36,6 +36,7 @@ struct Rect
 };
 Rect buttonRect(int which);     // 0 Cancel, 1 Save
 Rect choiceRect(int which);     // in a pop-up: 0 Go Back, 1 OK
+Rect okRect(int which);         // a pop-up with OK alone, for any which
 
 // 0xAABBGGRR: R, G, B, A in memory, the Vita display's A8B8G8R8.
 struct Canvas
@@ -81,29 +82,78 @@ const uint64_t SplashUs = 3000000;
 const uint64_t DefaultsHoldUs = 3000000;    // Select held this long sets the tab to its defaults
 
 // One mod the Mods tab offers.
+// How a supported mod key's value is edited: Bool on/off, Int and Float by step within min..max, Enum by label.
+enum class ModKind { Bool, Int, Float, Enum };
+
 struct ModView
 {
     std::string group;                  // the heading: source mod, version and author
     std::string name;
+    ModKind kind = ModKind::Bool;
+    double min = 0, max = 1, step = 1;
+    std::vector<std::string> labels;    // Enum: one per value from min
+    std::string reset;                  // the value Square and Select's reset give; empty: "0"
+    std::string vanilla = "0";          // the value that leaves the game as it is
+    bool vanillaChoice = false;         // Int: a first choice "Vanilla" (value empty) before min, the key left out
     std::vector<std::string> details;   // the description panel, paragraph by paragraph
     std::string requirements;           // unmet: the setting's requirementsString; the value stays editable
     bool enabled = false;               // as the ini says
     bool supported = true;              // false: a key of the mod's ini the port does not implement yet
-    std::string value;                  // an unsupported key's value, shown greyed
+    std::string value;                  // as read: an unsupported key's, shown greyed, or a non-Bool supported key's
     int id = -1;                        // the registry feature (mods::Id) of a supported key
     std::string file;                   // full path of the group's ini
     pf::cfgfile::FileState fileState = pf::cfgfile::FileState::Missing;
     std::string warning;                // shown while the group's ini is unreadable
+    std::string downloadName;           // the files, named in the download pop-up
+    std::string downloadFrom;           // their host, credited in the pop-ups; empty: the internet
+    uint64_t downloadSpace = 0;         // free bytes a download needs; 0: its files cannot be downloaded
 };
 
-enum class Screen { Splash, Manager, ConfirmCancel, ConfirmSave, Launch };   // Launch: nothing more to show
+// The Mods tab's value text: "%g" of a number.
+std::string formatModValue(double value);
+std::string resetOf(const ModView& view);
+// One step (Enum: one label, wrapping) or several (Int, Float: clamped, below min the Vanilla choice) from value.
+std::string steppedValue(const ModView& view, const std::string& value, int direction, int steps);
+// As the row shows it: on/off, the Enum's label, Vanilla, or the number.
+std::string shownModValue(const ModView& view, const std::string& value);
+
+// The Mods tab's file checks and downloads, kept out of the screen code; the launcher's is ModDownloads.
+class ModFiles
+{
+public:
+    enum class Phase { Download, Unpack, Install, Done, Failed, Cancelled };
+    struct Progress
+    {
+        Phase phase = Phase::Download;
+        float fraction = 0.0f;          // of the whole bar: download to 0.5, unpack to 0.9, install to 1
+        uint64_t downloaded = 0;
+        uint64_t total = 0;             // all archives' size
+        std::string file;               // the archive being fetched or unpacked
+        std::string error;              // one line, when Failed
+    };
+
+    virtual ~ModFiles() {}
+    // id: the registry feature (ModView::id).
+    virtual bool requirementsMet(int id) = 0;
+    // Takes the lock, checks space, starts; false: *error set.
+    virtual bool start(int id, std::string* error) = 0;
+    virtual Progress progress() = 0;
+    virtual void cancel() = 0;
+    // After Done, Failed or Cancelled: joins, releases the lock.
+    virtual void finish() = 0;
+};
+
+// Launch: nothing more to show. ConfirmDownload to DownloadError: a mod's files being fetched.
+enum class Screen { Splash, Manager, ConfirmCancel, ConfirmSave, Launch, ConfirmDownload, Downloading, ConfirmStop,
+                    DownloadError };
 enum class Tab { Mods, Config };
 enum class Outcome { Running, Boot, SaveAndBoot };
 
 class Configurator
 {
 public:
-    Configurator(const std::string& cfgText, const std::vector<ModView>& mods, const char* version);
+    Configurator(const std::string& cfgText, const std::vector<ModView>& mods, const char* version,
+                 const std::string& registryText = std::string());
 
     // Starts the splash timer; splash=false opens the manager directly.
     void begin(uint64_t nowUs, bool splash = true);
@@ -122,14 +172,25 @@ public:
     bool changed(const char* key) const;
     int changeCount() const;
     std::vector<pf::cfgfile::Change> configChanges() const;
+    std::vector<pf::cfgfile::Change> registryChanges() const;
+    std::string savedRegistry() const;                      // registry.txt with the changes applied
     std::string savedConfig() const;                        // the cfg text with the changes applied
     int modAt(int row) const { return m_modRows[row].mod; }      // Mods tab row to mod index, -1 for a heading
     int modCount() const { return int(m_mods.size()); }
     const ModView& modView(int index) const { return m_mods[index].view; }
     // Unsupported mod keys on the Mods tab, dev settings on the Config tab; off at start.
     bool showingAll(Tab tab) const { return m_show[int(tab)]; }
-    bool modEnabled(int index) const { return m_mods[index].current; }
-    bool modChanged(int index) const { return m_mods[index].current != m_mods[index].view.enabled; }
+    bool modEnabled(int index) const { return m_mods[index].current != "0"; }
+    // The value as it would be saved: "1" or "0" for a Bool key.
+    const std::string& modValue(int index) const { return m_mods[index].current; }
+    bool modChanged(int index) const { return m_mods[index].current != m_mods[index].initial; }
+
+    // Null: every switch just toggles, as before.
+    void setModFiles(ModFiles* files) { m_files = files; }
+    std::string popupText() const;                          // the download screens' message, else empty
+    std::string progressText() const;                       // below the progress bar
+    float progressFraction() const { return m_progress.fraction; }
+    bool progressPrompt() const { return !m_stopping && !m_complete; }    // Circle Cancel under the bar
 
     void selectKey(const char* key);                        // tests and screenshots; shows dev settings if needed
     void setConfigFile(const std::string& path, pf::cfgfile::FileState state, const std::string& warning);
@@ -173,7 +234,8 @@ private:
     struct Mod
     {
         ModView view;
-        bool current;
+        std::string initial;
+        std::string current;
     };
 
     int rowCount() const;
@@ -199,8 +261,12 @@ private:
     void drawModRows(Painter& p) const;
     std::vector<PanelLine> panelLines(const Painter& p, const Mod* mod, bool buttons) const;
     void drawPopup(Painter& p, const char* text) const;
+    void drawPopupFrame(Painter& p, const std::vector<std::string>& lines, bool choices) const;
+    void drawProgress(Painter& p) const;
+    void endDownload(bool installed);
 
     std::string m_cfgText;
+    std::string m_registryText;
     std::string m_configPath;
     pf::cfgfile::FileState m_configState = pf::cfgfile::FileState::Readable;
     std::string m_configWarning;
@@ -234,6 +300,13 @@ private:
     uint64_t m_stickSince = 0;
     uint64_t m_stickLastUs = 0;
     double m_stickSteps = 0.0;
+    ModFiles* m_files = nullptr;
+    int m_download = -1;                // the mod index being fetched
+    bool m_askDownload = false;         // the switch asked for a download this update
+    bool m_stopping = false;            // cancelled, waiting for the work to end
+    bool m_complete = false;            // installed; the dialog waits for any button
+    ModFiles::Progress m_progress;
+    std::string m_error;
 };
 
 // A few centred lines on an empty screen: the launcher's error message.
@@ -241,6 +314,7 @@ void drawMessage(Canvas& canvas, const Font& font, const std::vector<std::string
 
 // Shared with the runner and the tests.
 std::string valueOf(const pf::Setting& setting, const std::string& cfgText);
+std::string registryValueOf(const pf::Setting& setting, const std::string& registryText);
 bool atDefault(const pf::Setting& setting, const std::string& value);
 const float StickDeadZone = 0.5f;       // of full deflection, on the stick vector
 const float StickDiagonalBand = 4.5f;   // degrees either side of a diagonal where the stick does nothing

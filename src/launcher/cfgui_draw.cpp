@@ -4,6 +4,7 @@
 #include "cfgui.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace ug2 { namespace cfgui {
@@ -48,6 +49,9 @@ const int PathTop = HintsTop - 25;     // the file line, right-justified below t
 const int ButtonsTop = 484;
 const int ButtonHeight = 38;
 const int Centre = Width / 2;
+const int PopupWidth = 620;
+const int PopupHeight = 190;
+const int PopupText = PopupWidth - 48;
 
 enum class Face { Cross, Circle, Square, Triangle };
 
@@ -338,6 +342,12 @@ Rect choiceRect(int which)
     return Rect{ (Width - 2 * w - between) / 2 + which * (w + between), (Height - 190) / 2 + 190 - h - 24, w, h };
 }
 
+Rect okRect(int)
+{
+    const Rect r = choiceRect(0);
+    return Rect{ (Width - r.w) / 2, r.y, r.w, r.h };
+}
+
 void drawMessage(Canvas& canvas, const Font& font, const std::vector<std::string>& lines)
 {
     Configurator::Painter p{ canvas, font };
@@ -368,6 +378,20 @@ void Configurator::draw(Canvas& canvas, const Font& font) const
         drawPopup(p, "Save these mod and configuration changes?");
         break;
     case Screen::Launch:
+        break;
+    case Screen::ConfirmDownload:
+    case Screen::DownloadError:
+        drawManager(p);
+        drawPopupFrame(p, wrap(p, popupText(), PopupText, FontNormal), m_screen == Screen::ConfirmDownload);
+        break;
+    case Screen::Downloading:
+        drawManager(p);
+        drawProgress(p);
+        break;
+    case Screen::ConfirmStop:
+        drawManager(p);
+        drawProgress(p);
+        drawPopupFrame(p, wrap(p, popupText(), PopupText, FontNormal), true);
         break;
     }
 }
@@ -467,11 +491,16 @@ int Configurator::drawHints(Painter& p, bool draw) const
             p.face(x + 9, hy, 9, Face::Square);
         x += label(x + 24, "Default") + 48;
     }
-    if (draw)
-        p.face(x + 9, hy, 9, Face::Triangle);
-    const bool shown = m_show[int(m_tab)];
-    x += label(x + 24, config ? (shown ? "Hide dev settings" : "Show dev settings")
-                              : (shown ? "Hide unsupported" : "Show unsupported")) + 48;
+#ifndef DEV_SETTINGS
+    if (!config)
+#endif
+    {
+        if (draw)
+            p.face(x + 9, hy, 9, Face::Triangle);
+        const bool shown = m_show[int(m_tab)];
+        x += label(x + 24, config ? (shown ? "Hide dev settings" : "Show dev settings")
+                                  : (shown ? "Hide unsupported" : "Show unsupported")) + 48;
+    }
     const int badge = draw ? p.badge(x, HintsTop, "SELECT", 22) : p.textWidth("SELECT", FontSmall) + 14;
     const bool flash = m_nowUs < m_flashUntil;
     const char* text = flash ? "Set to default" : "Change all to default (Hold 3 sec.)";
@@ -658,16 +687,24 @@ void Configurator::drawModRows(Painter& p) const
             p.rect(0, y, Width, RowHeight, Bar);
         const int labelWidth = p.textWidth(mod.view.name, FontNormal);
         p.text(Centre - 18 - labelWidth, ty, mod.view.name, selected ? White : Label, FontNormal);
-        if (mod.current != mod.view.enabled)
+        if (mod.current != mod.initial)
             p.circle(Centre - 30 - labelWidth, cy, 3, selected ? White : Green);
         int x = Centre + 14;
-        p.arrow(x, cy, false, selected ? White : Green);
+        const ModView& view = mod.view;
+        const bool stepped = view.kind == ModKind::Int || view.kind == ModKind::Float;
+        const double n = atof(mod.current.c_str());
+        const uint32_t on = selected ? White : Green, off = selected ? rgb(0x5c, 0x8f, 0x68) : DarkGrey;
+        const bool chosen = !mod.current.empty();
+        p.arrow(x, cy, false, !stepped || (chosen && (n > view.min || view.vanillaChoice)) ? on : off);
         x += 14;
-        x += p.text(x, ty, mod.current ? "on" : "off", selected ? White : Green, FontNormal);
-        p.arrow(x + 8, cy, true, selected ? White : Green);
+        x += p.text(x, ty, clip(shownModValue(view, mod.current), 24), selected ? White : Green, FontNormal);
+        p.arrow(x + 8, cy, true, !stepped || !chosen || n < view.max ? on : off);
         x += 14;
-        if (!mod.current)
+        if (mod.current == view.vanilla)
             p.text(x + 16, ty + 3, "(vanilla)", selected ? OnBar : DarkGrey, FontSmall);
+        else if (view.kind != ModKind::Bool)
+            p.text(x + 16, ty + 3, "vanilla " + clip(shownModValue(view, view.vanilla), 24),
+                   selected ? OnBar : DarkGrey, FontSmall);
     }
     p.rect(0, panelTop - 4, Width, 1, Rule);
     const std::vector<PanelLine> lines = onButtons() || !count ? panel(nullptr, onButtons()) : panel(&m_mods[modAt(sel)], false);
@@ -682,6 +719,48 @@ void Configurator::drawModRows(Painter& p) const
         }
         p.text(28 + lines[l].indent, panelTop + 6 + l * lineHeight, text, lines[l].color, FontSmall);
     }
+}
+
+void Configurator::drawPopupFrame(Painter& p, const std::vector<std::string>& lines, bool choices) const
+{
+    p.darken();
+    const int x = (Width - PopupWidth) / 2, y = (Height - PopupHeight) / 2;
+    p.roundRect(x, y, PopupWidth, PopupHeight, 16, Panel);
+    const int shown = std::min<int>(3, int(lines.size()));
+    for (int l = 0; l < shown; ++l)
+        p.centred(y + 24 + l * 28 + (3 - shown) * 14, lines[l], White, FontNormal);
+    for (int c = choices ? 0 : 1; c < 2; ++c)
+    {
+        const Rect r = choices ? choiceRect(c) : okRect(0);
+        p.roundRect(r.x, r.y, r.w, r.h, 10, rgb(0x34, 0x37, 0x3d));
+        const std::string label = c ? "OK" : "Go Back";
+        const int content = 24 + 10 + p.textWidth(label, FontNormal);
+        const int left = r.x + (r.w - content) / 2;
+        p.face(left + 12, r.y + r.h / 2.0f, 12, c ? Face::Cross : Face::Circle);
+        p.text(left + 34, r.y + (r.h - 26) / 2, label, c ? Green : White, FontNormal);
+    }
+}
+
+void Configurator::drawProgress(Painter& p) const
+{
+    p.darken();
+    const int x = (Width - PopupWidth) / 2, y = (Height - PopupHeight) / 2;
+    p.roundRect(x, y, PopupWidth, PopupHeight, 16, Panel);
+    const ModView& view = m_mods[m_download].view;
+    p.centred(y + 28, "Files for " + view.downloadName, White, FontNormal);
+    if (!view.downloadFrom.empty())
+        p.centred(y + 52, "Files from " + view.downloadFrom, Grey, FontSmall);
+    const int barX = x + 40, barY = y + 78, barW = PopupWidth - 80, barH = 16;
+    p.roundRect(barX, barY, barW, barH, barH / 2.0f, Rule);
+    const float fraction = std::min(1.0f, std::max(0.0f, m_progress.fraction));
+    if (fraction > 0.0f)
+        p.roundRect(barX, barY, std::max(float(barH), barW * fraction), barH, barH / 2.0f, Green);
+    p.centred(y + 104, progressText(), Label, FontSmall);
+    if (!progressPrompt())
+        return;
+    const int width = 24 + 8 + p.textWidth("Cancel", FontSmall), left = (Width - width) / 2;
+    p.face(left + 10, y + 155, 10, Face::Circle);
+    p.text(left + 28, y + 144, "Cancel", Grey, FontSmall);
 }
 
 void Configurator::drawPopup(Painter& p, const char* title) const

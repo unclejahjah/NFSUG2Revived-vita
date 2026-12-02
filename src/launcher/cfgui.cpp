@@ -1,8 +1,12 @@
 // State of the start-up screen and the settings manager; drawing is in cfgui_draw.cpp.
 
 #include "cfgui.h"
+#include "language.h"
+#include <platform/regfile.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace ug2 { namespace cfgui {
@@ -22,6 +26,53 @@ bool belowMin(const Setting& s, const std::string& value)
     return ((s.flags & pf::SettingOff) && value == "off") || ((s.flags & pf::SettingAuto) && value == "auto");
 }
 
+}
+
+std::string formatModValue(double value)
+{
+    char text[32];
+    snprintf(text, sizeof text, "%g", value);
+    return text;
+}
+
+std::string resetOf(const ModView& view)
+{
+    return view.vanillaChoice ? view.reset : view.reset.empty() ? "0" : view.reset;
+}
+
+std::string steppedValue(const ModView& view, const std::string& value, int direction, int steps)
+{
+    const double now = atof(value.c_str());
+    if (view.kind == ModKind::Enum)
+    {
+        const int count = int(view.max - view.min) + 1;
+        const int at = int(std::lround(now - view.min));
+        const int from = at < 0 || at >= count ? (direction > 0 ? -1 : count) : at;
+        return formatModValue(view.min + ((from + direction) % count + count) % count);
+    }
+    if (view.vanillaChoice && value.empty())
+        return direction > 0 ? formatModValue(view.min) : value;
+    double next = now + double(direction) * steps * view.step;
+    if (view.kind == ModKind::Float)
+        next = std::round(next / view.step) * view.step;
+    if (view.vanillaChoice && next < view.min)
+        return std::string();
+    return formatModValue(std::min(view.max, std::max(view.min, next)));
+}
+
+std::string shownModValue(const ModView& view, const std::string& value)
+{
+    if (view.vanillaChoice && value.empty())
+        return "Vanilla";
+    if (view.kind == ModKind::Bool)
+        return value == "0" ? "off" : "on";
+    if (view.kind == ModKind::Enum)
+    {
+        const double at = atof(value.c_str()) - view.min;
+        if (at >= 0 && at < double(view.labels.size()) && at == std::floor(at))
+            return view.labels[size_t(at)];
+    }
+    return value;
 }
 
 std::string valueOf(const Setting& s, const std::string& cfgText)
@@ -54,13 +105,24 @@ std::string valueOf(const Setting& s, const std::string& cfgText)
     return raw;
 }
 
+const char RegistryPath[] = "HKEY_LOCAL_MACHINE\\Software\\EA Games\\Need for Speed Underground 2";
+
+std::string registryValueOf(const Setting& s, const std::string& registryText)
+{
+    std::string raw;
+    if (strcmp(s.key, "language") == 0 && pf::regfile::findString(registryText, RegistryPath, "Language", &raw))
+        return ug2::language::optionOf(raw);
+    return pf::defaultText(s);
+}
+
 bool atDefault(const Setting& s, const std::string& value)
 {
     return value == pf::defaultText(s);
 }
 
-Configurator::Configurator(const std::string& cfgText, const std::vector<ModView>& mods, const char* version)
-    :   m_cfgText(cfgText), m_version(version ? version : "")
+Configurator::Configurator(const std::string& cfgText, const std::vector<ModView>& mods, const char* version,
+                           const std::string& registryText)
+    :   m_cfgText(cfgText), m_registryText(registryText), m_version(version ? version : "")
 {
     int count = 0;
     const Setting* table = pf::settingsTable(&count);
@@ -70,19 +132,22 @@ Configurator::Configurator(const std::string& cfgText, const std::vector<ModView
         for (int i = 0; i < count; ++i)
         {
             const Setting& s = table[i];
-            if (int(s.group) != g || !pf::settingReadInThisBuild(s))
+            if (int(s.group) != g || !pf::settingReadInThisBuild(s) || (s.flags & (pf::SettingInGame | pf::SettingCfgOnly)))
                 continue;
             if (!heading)
             {
                 m_rows.push_back(Row{ nullptr, s.group, std::string(), std::string() });
                 heading = true;
             }
-            const std::string value = valueOf(s, cfgText);
+            const std::string value = (s.flags & pf::SettingRegistry) ? registryValueOf(s, registryText) : valueOf(s, cfgText);
             m_rows.push_back(Row{ &s, s.group, value, value });
         }
     }
     for (const ModView& view : mods)
-        m_mods.push_back(Mod{ view, view.enabled });
+    {
+        const std::string initial = view.kind == ModKind::Bool ? (view.enabled ? "1" : "0") : view.value;
+        m_mods.push_back(Mod{ view, initial, initial });
+    }
     rebuild();
     for (int t = 0; t < 2; ++t)
     {
@@ -104,7 +169,7 @@ void Configurator::rebuild()
             pendingHeading = int(i);
             continue;
         }
-        const bool dev = row.group == pf::SettingGroup::Developer || strncmp(row.setting->key, "dev_", 4) == 0;
+        const bool dev = row.group == pf::SettingGroup::Developer;
         if (dev && !m_show[int(Tab::Config)])
             continue;
         if (pendingHeading >= 0)
@@ -197,7 +262,7 @@ int Configurator::defaultsCount() const
     else
     {
         for (const Mod& mod : m_mods)
-            count += mod.view.supported && mod.current;
+            count += mod.view.supported && mod.current != resetOf(mod.view);
     }
     return count;
 }
@@ -214,7 +279,7 @@ void Configurator::applyDefaults()
     {
         for (Mod& mod : m_mods)
             if (mod.view.supported)
-                mod.current = false;
+                mod.current = resetOf(mod.view);
     }
 }
 
@@ -230,6 +295,10 @@ int Configurator::firstSelectable(int from, int direction) const
 
 void Configurator::toggleShow()
 {
+#ifndef DEV_SETTINGS
+    if (m_tab == Tab::Config)
+        return;
+#endif
     const int sel = selection();
     const bool buttons = onButtons();
     const int item = buttons ? -1 : m_tab == Tab::Config ? m_configView[sel] : modAt(sel);
@@ -347,10 +416,35 @@ std::vector<pf::cfgfile::Change> Configurator::configChanges() const
     std::vector<pf::cfgfile::Change> changes;
     for (const Row& row : m_rows)
     {
-        if (row.setting && row.current != row.initial)
+        if (row.setting && !(row.setting->flags & pf::SettingRegistry) && row.current != row.initial)
             changes.push_back({ row.setting->key, row.current, atDefault(*row.setting, row.current) });
     }
     return changes;
+}
+
+std::vector<pf::cfgfile::Change> Configurator::registryChanges() const
+{
+    std::vector<pf::cfgfile::Change> changes;
+    for (const Row& row : m_rows)
+    {
+        if (row.setting && (row.setting->flags & pf::SettingRegistry) && row.current != row.initial)
+            changes.push_back({ row.setting->key, row.current, atDefault(*row.setting, row.current) });
+    }
+    return changes;
+}
+
+std::string Configurator::savedRegistry() const
+{
+    std::string text = m_registryText;
+    for (const pf::cfgfile::Change& change : registryChanges())
+    {
+        if (change.key != "language")
+            continue;
+        const std::string value = ug2::language::registryValueOf(change.value);
+        text = pf::regfile::setString(text, RegistryPath, "Language",
+                                      value.empty() ? std::string(ug2::language::DefaultRegistryName) : value);
+    }
+    return text;
 }
 
 std::string Configurator::savedConfig() const
@@ -377,7 +471,18 @@ void Configurator::changeValue(int direction, int steps)
     if (m_tab == Tab::Mods)
     {
         Mod& mod = m_mods[modAt(index)];
-        mod.current = !mod.current;
+        if (mod.view.kind != ModKind::Bool)
+        {
+            mod.current = steppedValue(mod.view, mod.current, direction, steps);
+            return;
+        }
+        if (mod.current == "0" && m_files && mod.view.id >= 0 && mod.view.downloadSpace &&
+            !m_files->requirementsMet(mod.view.id))
+        {
+            m_download = modAt(index);
+            m_askDownload = true;
+        }
+        mod.current = mod.current == "0" ? "1" : "0";
         return;
     }
     Row& row = configRow(index);
@@ -441,8 +546,15 @@ void Configurator::changeValue(int direction, int steps)
 void Configurator::resetValue()
 {
     const int index = selection();
-    if (m_tab != Tab::Config || index >= rowCount())
+    if (index >= rowCount())
         return;
+    if (m_tab == Tab::Mods)
+    {
+        Mod& mod = m_mods[modAt(index)];
+        if (mod.view.supported)
+            mod.current = resetOf(mod.view);
+        return;
+    }
     Row& row = configRow(index);
     if (row.setting->type != SettingType::String)
         row.current = pf::defaultText(*row.setting);
@@ -514,6 +626,9 @@ void Configurator::stick(const Input& input, uint64_t nowUs)
     const int index = selection();
     if (m_tab == Tab::Config && index < rowCount() && configRow(index).setting->type == SettingType::Int)
         changeValue(dx < 0 ? -1 : 1, steps);
+    if (m_tab == Tab::Mods && index < rowCount() && (m_mods[modAt(index)].view.kind == ModKind::Int ||
+                                                     m_mods[modAt(index)].view.kind == ModKind::Float))
+        changeValue(dx < 0 ? -1 : 1, steps);
 }
 
 Outcome Configurator::update(const Input& input, uint64_t nowUs)
@@ -584,6 +699,84 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
     }
     case Screen::Launch:
         return Outcome::Running;
+    case Screen::ConfirmDownload:
+    {
+        const int tap = tapped(input, choiceRect);
+        if ((pressed & BtnCircle) || tap == 0)
+        {
+            endDownload(false);
+            enter(Screen::Manager);
+        }
+        else if ((pressed & BtnCross) || tap == 1)
+        {
+            m_progress = ModFiles::Progress();
+            m_stopping = false;
+            m_complete = false;
+            if (m_files->start(m_mods[m_download].view.id, &m_error))
+                enter(Screen::Downloading);
+            else
+            {
+                endDownload(false);
+                enter(Screen::DownloadError);
+            }
+        }
+        return Outcome::Running;
+    }
+    case Screen::Downloading:
+    case Screen::ConfirmStop:
+    {
+        if (m_complete)
+        {
+            if (pressed || released)
+                enter(Screen::Manager);
+            return Outcome::Running;
+        }
+        m_progress = m_files->progress();
+        const ModFiles::Phase phase = m_progress.phase;
+        if (phase == ModFiles::Phase::Done && m_files->requirementsMet(m_mods[m_download].view.id))
+        {
+            m_files->finish();
+            endDownload(true);
+            m_complete = true;
+            m_progress.fraction = 1.0f;
+            if (m_screen == Screen::ConfirmStop)
+                enter(Screen::Downloading);
+            return Outcome::Running;
+        }
+        if (phase == ModFiles::Phase::Done || phase == ModFiles::Phase::Failed || phase == ModFiles::Phase::Cancelled)
+        {
+            m_files->finish();
+            const bool met = phase == ModFiles::Phase::Done && m_files->requirementsMet(m_mods[m_download].view.id);
+            if (phase == ModFiles::Phase::Done && !met)
+                m_error = "The files are installed but the mod's requirements are still not met.";
+            else if (phase == ModFiles::Phase::Failed)
+                m_error = m_progress.error;
+            endDownload(met);
+            enter(phase == ModFiles::Phase::Cancelled || met ? Screen::Manager : Screen::DownloadError);
+            return Outcome::Running;
+        }
+        const int tap = m_screen == Screen::ConfirmStop ? tapped(input, choiceRect) : -1;
+        if (m_screen == Screen::Downloading)
+        {
+            if ((pressed & BtnCircle) && !m_stopping)
+                enter(Screen::ConfirmStop);
+        }
+        else if ((pressed & BtnCircle) || tap == 0)
+            enter(Screen::Downloading);
+        else if ((pressed & BtnCross) || tap == 1)
+        {
+            m_files->cancel();
+            m_stopping = true;
+            enter(Screen::Downloading);
+        }
+        return Outcome::Running;
+    }
+    case Screen::DownloadError:
+    {
+        if ((pressed & (BtnCross | BtnCircle)) || tapped(input, okRect) >= 0)
+            enter(Screen::Manager);
+        return Outcome::Running;
+    }
     }
 
     const int tap = tapped(input, buttonRect);
@@ -642,13 +835,88 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
     if (pressed & BtnCross)
     {
         const int index = selection();
-        if (m_tab == Tab::Mods || (configRow(index).setting->type != SettingType::Int))
+        const bool stepped = m_tab == Tab::Mods ? m_mods[modAt(index)].view.kind == ModKind::Int ||
+                                                    m_mods[modAt(index)].view.kind == ModKind::Float
+                                                : configRow(index).setting->type == SettingType::Int;
+        if (!stepped)
             changeValue(1, 1);
     }
     if (pressed & BtnSquare)
         resetValue();
+    if (m_askDownload)
+    {
+        m_askDownload = false;
+        enter(Screen::ConfirmDownload);
+        return Outcome::Running;
+    }
     stick(input, nowUs);
     return Outcome::Running;
+}
+
+void Configurator::endDownload(bool installed)
+{
+    m_mods[m_download].current = installed ? "1" : "0";
+    if (!installed)
+        return;
+    for (Mod& mod : m_mods)
+    {
+        if (mod.view.downloadName == m_mods[m_download].view.downloadName && mod.view.id >= 0 &&
+            m_files->requirementsMet(mod.view.id))
+            mod.view.requirements.clear();
+    }
+}
+
+namespace
+{
+
+std::string megabytes(uint64_t bytes, bool roundUp)
+{
+    const uint64_t mb = 1000000;
+    if (roundUp)
+        return std::to_string((bytes + mb - 1) / mb) + " MB";
+    char text[32];
+    snprintf(text, sizeof(text), "%.1f MB", double(bytes) / double(mb));
+    return text;
+}
+
+}
+
+std::string Configurator::popupText() const
+{
+    switch (m_screen)
+    {
+    case Screen::ConfirmDownload:
+    {
+        const ModView& view = m_mods[m_download].view;
+        return "This mod requires files for " + view.downloadName + " to be downloaded from " +
+               (view.downloadFrom.empty() ? "the internet" : view.downloadFrom) + ". Total free space required: " +
+               megabytes(view.downloadSpace, true) + ". Begin download?";
+    }
+    case Screen::ConfirmStop:
+        return "Stop the download? The files fetched so far will be removed.";
+    case Screen::DownloadError:
+        return m_error;
+    default:
+        return std::string();
+    }
+}
+
+std::string Configurator::progressText() const
+{
+    if (m_complete)
+        return "Install complete";
+    if (m_stopping)
+        return "Cancelling...";
+    switch (m_progress.phase)
+    {
+    case ModFiles::Phase::Download:
+        return (m_progress.file.empty() ? std::string() : m_progress.file + ": ") +
+               megabytes(m_progress.downloaded, false) + " / " + megabytes(m_progress.total, false);
+    case ModFiles::Phase::Unpack:
+        return m_progress.file.empty() ? "Unpacking..." : "Unpacking " + m_progress.file + "...";
+    default:
+        return "Installing...";
+    }
 }
 
 }}

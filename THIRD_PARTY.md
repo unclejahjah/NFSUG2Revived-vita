@@ -9,6 +9,13 @@ This project grew out of [UG1VITA](https://github.com/NDRWhun/UG1VITA) by NDRWhu
 Speed Underground, and still contains code from it. UG1VITA is MIT licensed; its copyright notice is kept in
 [LICENSE](LICENSE) beside this project's own, as that license requires.
 
+## PlayStation Vita illustration
+
+The Vita picture on the Joypad Configuration screen (`src/ug2/diagram_art.h`, made by `images/controls/make_diagrams.py`)
+uses "PlayStation Vita illustration.svg" by Tokyoship, <https://commons.wikimedia.org/wiki/File:PlayStation_Vita_illustration.svg>,
+licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Modified: the SONY, PS VITA and PS logos removed, a
+game screenshot in its screen and leader lines added. The modified illustration is `images/controls/vita_front_shaded.svg`.
+
 ## pefile
 
 `tools/recompiler/disasm/pefile.py` and `tools/recompiler/disasm/ordlookup/`, from the pefile project (Ero Carrera,
@@ -61,7 +68,7 @@ question moves the car to the chosen place. The port reimplements it natively on
 
 ## FFmpeg
 
-The optional native VP6 movie decoder (`movies=vp6`) links libavcodec and libavutil from FFmpeg 7.1.2
+The optional native VP6 movie decoder (`movies=vp6preferred` and `vp6only`) links libavcodec and libavutil from FFmpeg 7.1.2
 (https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz), under the GNU Lesser General Public License, version 2.1 or later.
 The build uses no GPL or nonfree options: `tools/vita/build_ffmpeg_vp6.py` downloads that release, checks its SHA-256,
 applies the port's changes to it and builds only the VP6 decoders as a static library. The changes are the patches in
@@ -81,7 +88,8 @@ is in `src/ug2/fonts/OFL.txt`.
 ## Mods tab descriptions
 
 The start-up screen's Mods tab quotes each feature's description from its mod's readme, credited to the mod's authors:
-EU Car Content's from the NFSU2 Extra Options readme, by the ExOpts Team.
+Extra Options' from the NFSU2 Extra Options readme, by the ExOpts Team, and the Visual Reputation Remover's from its
+readme, by thelink2012.
 
 ## mINI
 
@@ -90,13 +98,55 @@ text is in `src/ug2/mini/LICENSE`. It reads and edits the mods' ini files. It is
 (comment lines, and trailing comments at `;` or the last ` //`, which a changed value keeps); each change is marked
 `NFSU2VITA patch`.
 
+## Mod downloads
+
+The launcher can fetch a mod's files for the Mods tab (`src/launcher/mods_download.cpp`); only the launcher
+(eboot.bin) links the code and libraries below, the game links none of them. Archives are read with
+[libarchive](https://www.libarchive.org) 3.8.9, BSD 2-Clause License, with liblzma from XZ Utils 5.8.4 (BSD Zero Clause
+License) and bzip2 1.0.8 (its own BSD-style license) for 7z and zip compression. Its RAR readers (RAR4 and RAR5) are
+libarchive's own BSD 2-Clause code, RAR4 with the public-domain PPMd decoder by Igor Pavlov and Dmitry Shkarin; they
+use no unRAR code and add no licence terms. libarchive is not part of the
+repository: `tools/vita/build_libarchive.py` downloads that release, checks its SHA-256 and builds only its readers as a
+static library. Transfers use libcurl 8.22.0 built with Mbed TLS (curl license), Mbed TLS 3.6.5 (Apache License 2.0),
+Zstandard (BSD) and zlib (zlib License). These libraries and liblzma and bzip2 are VitaSDK packages that
+`tools/deps.py packages` downloads. The transfer options in `src/launcher/net_curl.cpp` come from the HTTP client of
+[PS Vita Alive](https://github.com/VegettoSan/PSVitaAlive) (Copyright (c) 2026 VegettoSan / PS Vita Alive Store
+contributors, MIT License). `src/launcher/cacert.pem` is the Mozilla CA bundle as published by the curl project on
+5 November 2026 (Mozilla Public License 2.0). The licence texts are in `src/launcher/LICENSES.txt`, which the VPK
+carries as `launcher/LICENSES.txt`.
+
+The files are fetched from their hosts when the player asks; none are in the repository or the VPK, and the download
+pop-ups credit each host:
+
+- EU Car Content: the Peugeot 106 and Vauxhall Corsa car files of the European PC release (Electronic Arts), from the
+  "Regional US and EU Cars REUP" upload on nfsmods.xyz, through its MediaFire link
+  (`Regional_US_and_EU_Cars.zip`). Only the two EU cars are installed; its US cars (Civic, RSX) are the US game's own
+  and are never written. The pop-up says "Files from MediaFire, via nfsmods.xyz".
+- Development builds only: 'Bayview's Best' Car Pack 2.0.1 by moses ([nfsmods.xyz/mod/5196](https://nfsmods.xyz/mod/5196)),
+  from its MediaFire link. The pop-up names moses and "MediaFire, via nfsmods.xyz".
+
 ## NFSU2 Extra Options
 
-The EU Car Content feature, which lifts the game's regional car lock, is based on the Unlock Regional Cars option of
-[NFSU2 Extra Options](https://github.com/ExOptsTeam/NFSU2ExOpts) by the ExOpts Team (nlgxzef and others), GPLv3, and
-is switched by that mod's own settings file. The port makes the same change to the game's data that Extra Options
-makes, the 0xFF byte in each of the four region list entries (`src/ug2/mods_runtime.cpp`), and contains none of Extra
-Options' code.
+The EU Car Content feature, which lifts the game's regional car lock, and the other Extra Options settings of the
+Mods tab are based on [NFSU2 Extra Options](https://github.com/ExOptsTeam/NFSU2ExOpts) 5.1.0.1340 by the ExOpts Team
+(nlgxzef and others), GPLv3, and are switched by that mod's own settings file. The port makes the same changes to the
+game's code and data that Extra Options makes (`src/ug2/mods_runtime.cpp`, `MOD_SWITCHES` in
+`tools/recompiler/games/ug2.py`, `src/ug2/native/exopts.cpp`, `src/ug2/native/exopts_drift.cpp`), reimplemented from
+its behaviour, and contains none of Extra Options' code. The splash screen line it shows and the Mods tab's
+descriptions are quoted from the mod.
+
+The always-on fixes in `PATCHES` (`tools/recompiler/games/ug2.py`) follow the behaviour of Extra Options 5.1.0.1340's
+DamageFix and MegalowPartsFix, by the ExOpts Team; the patches are the port's own.
+
+## NFSU/NFSU2 Visual Reputation Remover
+
+The Visual Rating Removal feature of the Mods tab is based on the NFSU2 half of
+[NFSU/NFSU2 Visual Reputation Remover](https://github.com/thelink2012/novisualrep) 1.1 by thelink2012 (Denilson das
+Mercês Amorim, LINK/2012), MIT License, Copyright (c) 2015 Denilson das Mercês Amorim. The port makes the same two
+changes to the game's code (`MOD_SWITCHES` and `NATIVE_OVERRIDES` in `tools/recompiler/games/ug2.py`,
+`src/ug2/native/novisrep.cpp`, `src/ug2/native/sub_5234c0.cpp`), reimplemented from its behaviour, and contains none of
+its code. Its settings file is the port's own, as the mod has none. The Mods tab's description is quoted from the mod's
+readme.
 
 ## Need for Speed Underground 2
 

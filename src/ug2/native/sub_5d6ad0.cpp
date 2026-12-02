@@ -4,6 +4,9 @@
 #include <native/common.h>
 #include <native/shadow.h>
 #include <offload.h>
+#ifdef DEV_TOOLS
+#include "../../dev/draw_objects.h"
+#endif
 #include <platform/switches.h>
 #include <platform/cached.h>
 #include <platform/config.h>
@@ -117,6 +120,10 @@ void body(win32::WinApplication* app, x86::CPU& cpu)
         handled = item;
         const x86::reg32 model = word & ~x86::reg32(3);
         rc::st32(CurrentModel, model);
+#ifdef DEV_TOOLS
+        if (drawobj::on())
+            drawobj::submitting(record, view);
+#endif
         const x86::reg32 instance = rc::ld32(item + 4);
         cpu.edx = (record & 0xffff0000u) | bits;
         cpu.ebx = view;

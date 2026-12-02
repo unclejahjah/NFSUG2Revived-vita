@@ -46,11 +46,22 @@ NATIVE_OVERRIDES = [
     # Fast travel (src/ug2/fasttravel.cpp), as NFSU2FastTravel on PC
     0x558790,   # dialog (cdecl; ..., yes, no, back, buttons, text): the World Map's GPS question gets the fast-travel No
     0x4e08e0,   # GameWorldMapScreen::NotificationMessage (thiscall; hash, object, p3, p4): No moves the car
-    # Right stick camera (src/ug2/camera_stick.cpp)
-    0x453570,   # CubicCameraMover::Update (thiscall): the stick's orbit or Look Back first
-    0x5ba9a0,   # look-at (cdecl; matrix, eye, target, up): the orbited eye inside that update
+    # PS2 button icons (src/ug2/helpicons.cpp, src/ug2/psprompt.cpp)
+    0x51c110,   # FE font render (thiscall on the font): the context of its token skips
+    0x50bac0,   # "$name$" token skip (cdecl; text, flags): draws or measures the button icon
+    0x50bce0,   # line width (thiscall on the font): the context of its token skip
+    0x50c080,   # line width with wrapping (thiscall on the font): the context of its token skip
+    # PS2 bottom bar (src/ug2/psbar.cpp): the PC help bar fill
+    0x54e6e0, 0x54e6a0, 0x54e6b0,   # fill, Show, Hide
+    # Port screen table first (src/ug2/ownscreens.cpp)
+    0x50b790,   # screen constructor by package hash (cdecl; hash, package, argument)
+    0x50b840,   # screen table entry by package hash (cdecl; hash)
+    0x570d70,   # chunk register (cdecl; chunk): a replaced package chunk goes in instead (src/ug2/ownscreens.cpp)
+    0x5425a0,   # package chunk unload (cdecl; chunk): a replaced package's own chunk is unloaded (src/ug2/ownscreens.cpp)
     # Front touch (src/ug2/padbind.cpp)
-    0x50b460,   # FE mouse cursor draw (cdecl; x, y): skipped with front_touch=on
+    0x50b460,   # FE mouse cursor draw (cdecl; x, y): never drawn
+    # NFSU/NFSU2 Visual Reputation Remover 1.1 (src/ug2/novisrep.h)
+    0x5234c0,   # visual rating (thiscall, ret 4; st0): fixed per game stage (src/ug2/native/sub_5234c0.cpp)
     # Forwarding placeholders for the hot-function conversions (src/ug2/native/stubs.cpp, tools/native/placeholders.txt)
     0x5cf420, 0x5bc300, 0x61b670, 0x5bdde0, 0x5c5930, 0x5d6570,
     0x5bc210, 0x4013f0, 0x5bcc30, 0x4905a0, 0x5ceb30, 0x5dd490,
@@ -74,13 +85,42 @@ NATIVE_OVERRIDES = [
     0x413440, 0x5b5350, 0x639ce0, 0x5aec20, 0x63a440, 0x63a360, 0x63a610, 0x63a5a0, 0x5f5010, 0x5f46a0, 0x63ae70, 0x57ef60, 0x63a1b0, 0x637840, 0x633b00, 0x633c30, 0x633b90, 0x57cac0, 0x43cd10,
     # ... one level further in: SetRideInfo's 0x63A5A0 -> 0x638190, and CarLoader::Load's 0x633B90 and 0x57CAC0
     0x638190, 0x631e20, 0x634800, 0x61ff40, 0x615280, 0x636840, 0x6204d0, 0x61fe10, 0x60c280, 0x61f700, 0x48f6a0, 0x61c9d0, 0x61c570, 0x57ca10, 0x579b90, 0x610e00, 0x488f10, 0x48b8b0,
+    # ... inside CarLoader::Load's 0x57CA10 (0x57C5B0 and its callees) and 0x488F10's bind of each pack (0x488FF0)
+    0x57c5b0, 0x57b5d0, 0x57c4a0, 0x5798f0, 0x440e50, 0x488ff0,
+    # ... and 0x488F10's merge of the texture packs' tables, native (src/ug2/texmerge.cpp)
+    0x489200,
     # Vita Settings in the game's own screens (src/ug2/menu_entry.cpp): the setups of UI_Main, UI_OptionsMain and
     # UI_Options (thiscall; their constructors call them directly) and the game's text of a label hash (edx)
     0x4aee30, 0x4b6230, 0x4b8470, 0x4ff9d0,
     # ... and the race pause menu's options list, UI_PauseOptions (0x4d9418 calls it directly)
     0x4c4bd0,
+    # ... and the Car Shop's Stance entry after Rims in the Body Shop's list (thiscall screen (2 label hashes), ret 8; its
+    # one caller is the list's setup 0x545B50): menu_entry.cpp
+    0x53a620,
+    # Free roam's multiplayer races (src/ug2/mprace_hooks.cpp): UI_Pause's message handler (the race's Quit) and
+    # EngageRaceDialog's (the race card's Solo or Multiplayer question)
+    0x4c2170, 0x499c00,
+    # Free roam's show-off and stance (src/ug2/showoff_hooks.cpp; the car's drawing 0x620AE0 is a placeholder above):
+    # the car's lights, the part animation banks thrown away, and EAGL's animation heap (made, an object by size, by kind)
+    0x615a10, 0x438140, 0x6e2310, 0x6e2290, 0x6e2240,
+    # Free roam's drift mode (src/ug2/showoff_hooks.cpp, drift.c): the drift leaderboard, the style points' drift branch
+    # and ShowNiftyDriftyMessage skipped while the switch is ours; the music manager's tick and the in-game mix without it
+    0x56ddd0, 0x4c85d0, 0x4ac120, 0x482180, 0x471970,
+    # ... and the race's end's new goals for the AI cars, without friends' cars (roam_game.c roam_game_goals): the
+    # outrun win crash
+    0x42cd60,
+    # ... and the hood off (stance_vita.c, src/ug2/showoff_hooks.cpp): the hood's state and how far it is open, while a
+    # car with its hood off is drawn
+    0x433cd0, 0x434610,
+    # Controls in registry.txt (src/ug2/controlslink.cpp): the profile's control load and save
+    0x5b9570, 0x5b9420,
+    # Customize's bind wait takes the PC pad capture's button, axis and hat (src/ug2/native/sub_5b8460.cpp, sub_5b8250.cpp,
+    # sub_5c1720.cpp)
+    0x5b8460, 0x5b8250, 0x5c1720,
     # Menu up/down ignore the right stick (src/ug2/native/sub_571d50.cpp)
     0x571d50,
+    # Free look (src/ug2/freelook.cpp): chase camera update and look-at matrix
+    0x453570, 0x5ba9a0,
     # Medium graphics features: flares, shadow hull, headlight pass, particles
     0x490920, 0x5c5580, 0x60cee0, 0x5bdaa0, 0x48bdf0, 0x492e10,
     0x5c0e10, 0x4881d0, 0x5bb430, 0x61e700,
@@ -131,6 +171,8 @@ NATIVE_OVERRIDES = [
     # Unloads that wait for pending draw flushes (src/ug2/native/load_hooks.cpp): chunk unload, solid unload,
     # texture pack unload, streamed texture unload
     0x577b10, 0x493f20, 0x494dd0, 0x494b10,
+    # Movie frame conversion, YV12 to 32-bit pixels (cdecl; src/ug2/native/sub_700150.cpp)
+    0x700150,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.
@@ -151,7 +193,7 @@ PURE_NATIVES = [
 # 16-bit pairs.
 EXTRA_ENTRIES = [0x7201c2, 0x7201fe, 0x72023c, 0x72025f, 0x7202fb, 0x720376, 0x7203bd]
 
-# Widescreen. Slots past .rdata (zero bytes inside its raw size) written by widescreen.cpp:
+# Fixed patches, always applied. Widescreen: slots past .rdata (zero bytes inside its raw size) written by widescreen.cpp:
 # 0x7E7FE0 2D x scale, 0x7E7FE4 2D x offset, 0x7E7FE8 controls picture width, 0x7E7FEC / 0x7E7FF0 projection.
 PATCHES = [
     # 2D polygon 0x5C5020 and line quads 0x50DCD0: x scale [0x79AC10] (1/320) -> [0x7E7FE0]
@@ -188,8 +230,98 @@ PATCHES = [
     # Projection 0x5C7EC0: x scale 1/tan -> [0x7E7FEC]/tan, vertical half angle factor 0.5 -> [0x7E7FF0]
     (0x5c7fea, '50427800', 'ec7f7e00'),
     (0x5c7ffc, '60427800', 'f07f7e00'),
+    # ExtraOptions 5.1.0.1340 [Fixes] DamageFix: Collision::CheckForWildCollision jne -> jmp, as test al, al; jne ->
+    # cmp al, al; je (always taken; 0x59FC27 sets the flags first): a jmp would split the function at 0x59FC1E
+    (0x59fc11, '84c07509', '38c07409'),
+    # ExtraOptions 5.1.0.1340 [Fixes] MegalowPartsFix: GetAmbientZone stores zone 0x1A (MegalowPartsFixCodeCave);
+    # ecx is 0 here, so cl = 1 makes the lea give 0x1A with the same store and flags
+    (0x46b3f5, '0f95c1', 'b10190'),
+    # ExtraOptions 5.1.0.1340 [Fixes] MegalowPartsFix: the Megalow shop zone check never matches
+    # (LoadingTips::CalcGameTipToSee 0x4C4D40, 0x5243D0, 0x530400, 0x5415E0, 0x556E60, 0x562790)
+    (0x4c4d87, 'd0d0c87f', 'ffffffff'),
+    (0x52442a, 'd0d0c87f', 'ffffffff'),
+    (0x53043a, 'd0d0c87f', 'ffffffff'),
+    (0x54163b, 'd0d0c87f', 'ffffffff'),
+    (0x556f1d, 'd0d0c87f', 'ffffffff'),
+    (0x5627bd, 'd0d0c87f', 'ffffffff'),
 ]
 THREAD_SEGMENTS = []
+
+# Mod switches, generated both ways and picked at run time by a flag (src/ug2/mods_runtime.cpp, disasm/modswitch.py):
+# address, original bytes, the mod's bytes, flag[, 'value' | 'call NAME REG...'].
+MOD_SWITCHES = [
+    # NFSU/NFSU2 Visual Reputation Remover 1.1 [NFSU2] RemoveVisualRep: customization screen step 0x557EC0, NOP run 0x557EDE-0x557EEF:
+    # the five pushes stay, the call of 0x555D00 (ret 0x14, which pops them) becomes a native that pops them
+    (0x557eeb, 'e810deffff', None, 'modrt::visualRepRemoved', 'call native::visualRepMeter edx reads edx'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] UnlockRegionalCars: PickRandomCarsOfSomeSort (0x4FEAF0) list length 26 -> 28
+    (0x4feb9d, '1a', '1c', 'modrt::euCarsAiList'),
+    # ExtraOptions 5.1.0.1340 [LapControllers] Minimum, Maximum: TONumLaps::Act (0x4B3D60) wrap limits
+    (0x4b3d82, '01', '00', 'modrt::exoLapLimits', 'value'),
+    (0x4b3d86, '0a', '7f', 'modrt::exoLapLimits', 'value'),
+    (0x4b3d97, '0a', '7f', 'modrt::exoLapLimits', 'value'),
+    (0x4b3d9b, '01', '00', 'modrt::exoLapLimits', 'value'),
+    # ExtraOptions 5.1.0.1340 [LapControllers] Minimum, Maximum: LAN lap limits (0x4B3E40, 0x4B3F10)
+    (0x4b3e7a, '02', '00', 'modrt::exoLapLimits', 'value'),
+    (0x4b3e9e, '04', '00', 'modrt::exoLapLimits', 'value'),
+    (0x4b3ee4, '04', '00', 'modrt::exoLapLimits', 'value'),
+    (0x4b3f30, '0a', '7f', 'modrt::exoLapLimits', 'value'),
+    (0x4b3f41, '0a', '7f', 'modrt::exoLapLimits', 'value'),
+    # ExtraOptions 5.1.0.1340 [Drift] ShowWithoutMultiplying: 0x4AB780 setne al -> mov al, 1
+    (0x4ab792, '0f95c0', 'b00190', 'modrt::exoDriftAxB'),
+    # ExtraOptions 5.1.0.1340 [Drift] PlusSign: 0x4AB780 jne -> je
+    (0x4ab7db, '75', '74', 'modrt::exoDriftPlus'),
+    # ExtraOptions 5.1.0.1340 [Drift] HideNiftyDriftMessages: FEngHud::ShowNiftyDriftyMessage je -> jmp
+    (0x4ac136, '74', 'eb', 'modrt::exoDriftNifty'),
+    # ExtraOptions 5.1.0.1340 [Drift] MaximumMultiplier: 0x56CB50 threshold rows of 8 from 0x925000, level limit
+    (0x56cc98, '8f', 'cf', 'modrt::exoDriftLevels'),
+    (0x56cc9c, '84da79', '005092', 'modrt::exoDriftLevels'),
+    (0x56cc58, '05', '05', 'modrt::exoDriftLevels', 'value'),
+    (0x56cc90, '05', '05', 'modrt::exoDriftLevels', 'value'),
+    # ExtraOptions 5.1.0.1340 [Menu] ShowOutrun: UIQRModeSelect::Setup jne -> NOPs
+    (0x4b2f3e, '754a', '9090', 'modrt::exoShowOutrun'),
+    # ExtraOptions 5.1.0.1340 [Menu] ShowSubs: PSAMovieScreen, InGamePlayMovie jcc -> NOPs
+    (0x4a8ba0, '7410', '9090', 'modrt::exoShowSubs'),
+    (0x553a65, '750e', '9090', 'modrt::exoShowSubs'),
+    (0x55b061, '740c', '9090', 'modrt::exoShowSubs'),
+    # ExtraOptions 5.1.0.1340 [Menu] AnyTrackInAnyRaceMode: BuildPresetTrackList calls UIQRTrackSelect_IsAvailable
+    (0x4cdef5, 'e8c6a8fcff', None, 'modrt::exoAnyTrack', 'call native::exoptsTrackAvailable eax'),
+    # ExtraOptions 5.1.0.1340 [Menu] FreeRunTrackSelect, OutrunTrackSelect: 0x4B2A80, SetupOutrun jcc -> NOPs
+    (0x4b2ae3, '7405', '9090', 'modrt::exoFreeRunSelect'),
+    (0x4b2aa0, '7405', '9090', 'modrt::exoOutrunSelect'),
+    (0x5268f8, '740b', '9090', 'modrt::exoOutrunSelect'),
+    # ExtraOptions 5.1.0.1340 [Menu] ShowSpecialVinyls: the cave at 0x54625C follows this last category call
+    (0x546257, 'e8c4f6ffff', None, 'modrt::exoVinyls', 'call native::exoptsVinylCategories eax ecx edx'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] EnableHiddenCameraModes: PlayerSettings::ScrollDriveCam 5 camera modes
+    (0x50254e, '03000000', '05000000', 'modrt::exoCameras'),
+    (0x502575, '04000000', '05000000', 'modrt::exoCameras'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] EnableHiddenCameraModes: the six calls of GetPOVTypeFromPlayerCamera (0x502500,
+    # which the mod jumps away from; no data points at it)
+    (0x5ea7e5, 'e8167df1ff', None, 'modrt::exoCameras', 'call native::exoptsPovType eax'),
+    (0x5eb40e, 'e8ed70f1ff', None, 'modrt::exoCameras', 'call native::exoptsPovType eax'),
+    (0x5f2a9f, 'e85cfaf0ff', None, 'modrt::exoCameras', 'call native::exoptsPovType eax'),
+    (0x5f2fd0, 'e82bf5f0ff', None, 'modrt::exoCameras', 'call native::exoptsPovType eax'),
+    (0x5f3267, 'e894f2f0ff', None, 'modrt::exoCameras', 'call native::exoptsPovType eax'),
+    (0x5ffe39, 'e8c226f0ff', None, 'modrt::exoCameras', 'call native::exoptsPovType eax'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] RemoveRaceBarriers: the calls of 0x578060, its cave at 0x578070 run first
+    (0x5782c0, 'e89bfdffff', None, 'modrt::exoRaceBarriers', 'call native::exoptsRaceBarriers eax ecx edx'),
+    (0x57a689, 'e8d2d9ffff', None, 'modrt::exoRaceBarriers', 'call native::exoptsRaceBarriers eax ecx edx'),
+    # ExtraOptions 5.1.0.1340 [Drift] MaximumMultiplier: the three calls of DriftManager::BuildLeaderBoard (0x56D850),
+    # with the cave at 0x56DB51 when the factor is not 1
+    (0x5f7b3f, 'e80c5df7ff', None, 'modrt::exoDriftFactor', 'call native::exoptsDriftBoard eax ecx edx'),
+    (0x5f94c7, 'e88443f7ff', None, 'modrt::exoDriftFactor', 'call native::exoptsDriftBoard eax ecx edx'),
+    (0x6052f8, 'e85385f6ff', None, 'modrt::exoDriftFactor', 'call native::exoptsDriftBoard eax ecx edx'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] NeonBrightness: CarRenderInfo::RenderNeon brightness 1.0 -> the ini value
+    (0x60d8d0, '0000803f', '0000803f', 'modrt::exoNeon', 'value'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] ShowPercentOn1LapRaces: LapCounter::Update lap count, cmp al, 1; jne
+    (0x4aa27f, 'b4', 'bc', 'modrt::exoLapPercent'),
+    (0x4aa283, '85c00f84', '3c010f85', 'modrt::exoLapPercent'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] StartingCash: the cave at 0x53290D stores the cash this call returns
+    (0x532908, 'e883370400', None, 'modrt::exoStartingCash', 'call native::exoptsStartingCash eax ecx'),
+    # ExtraOptions 5.1.0.1340 [Gameplay] UnlockAllThings: CarCustomizeManager::GetPartUnlockFilter jne -> NOPs
+    (0x50f0d8, '7516', '9090', 'modrt::exoUnlockAll'),
+    # Built-in Headlights action (src/ug2/headlights.cpp): the brightness immediate of 0x61594C, which a press rewrites
+    (0x615950, '0000803f', '0000803f', 'headlights::on', 'value'),
+]
 
 # Net x87 pushes of functions the depth analysis cannot follow.
 FPU_DELTAS = {
