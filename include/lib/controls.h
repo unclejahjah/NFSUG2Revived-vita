@@ -134,7 +134,8 @@ void setStickRoles(const StickRoles& roles);
 // Free-look hook: the record leaves the right stick unbound.
 bool rightStickUnbound();
 
-// Hats of the joystick (the race map's hat entries 16 to 31, four per hat: down, up, left, right). Hat 0 stays centred.
+// Hats of the joystick (the race map's hat entries 16 to 31, four per hat: down, up, left, right). Hat 0 carries
+// the second actions of shared buttons (setSharedInputs).
 const int HatLeftStick = 1;     // left stick flicks
 const int HatRightStick = 2;    // right stick flicks
 const int HatCount = 3;
@@ -245,6 +246,9 @@ private:
         uint32_t pulsePoll;         // ...and until the game has read the pad twice since (pollCount)
     };
     Hold        m_hold[5];          // horn, drift, a race lobby's Up, Down and Left (setLobbyKeys)
+    Hold        m_shared[4];        // shared_binds: per second slot, the shared button's press (pulse: the tap's)
+    uint64_t    m_sharedHatEndUs[4];// ...a tap of the second action (a Press one) reaches the game until then
+    uint32_t    m_sharedHatPoll[4]; // ...and until the game has read the pad twice since
     bool        m_lobbyDownFired;   // quick chat's button held on into the lobby's Down: fired once this press
     bool        m_flickArmed[2];    // per stick: back under the re-arm level since the last flick
     uint64_t    m_shiftEndUs[2][2]; // per stick: up and down flick hats end
@@ -278,6 +282,18 @@ void closeQuickChat();
 // Customize's Hold on the game's own actions (hold_binds): these inputs reach the game, while driving, only once held
 // a quarter of a second (a tap does nothing); controlslink.cpp works them out from the binds.
 void setHoldInputs(uint32_t inputs);
+// Two of the game's actions on one button (Customize, cfg shared_binds; Jah 2026-12-02): the button's own action and a
+// second one the race map keeps in a hat entry the Vita never moves (slot 0..3: hat 0 down, up, left, right). While driving the button is never passed straight to the game: a tap sends the one set to
+// Press, held a quarter of a second it sends the one set to Hold for as long as it is held.
+struct SharedInput
+{
+    int  input;         // Input
+    int  slot;          // 0..3
+    bool firstHold;     // the button's own action is set to Hold
+    bool secondHold;    // the second action is set to Hold
+};
+const int SharedMax = 4;
+void setSharedInputs(const SharedInput* list, int count);
 // The game read the pad (Gamepad::getState): a held button's tap is kept until the game has seen it.
 void notePoll();
 // Free roam's horn (horn_button: dpad_left by default, held; dpad_right, rear_l3, rear_r3 or off): held now, while free

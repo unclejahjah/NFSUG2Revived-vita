@@ -152,6 +152,24 @@ void setHoldInputs(uint32_t inputs)
     s_holdInputs.store(inputs, std::memory_order_relaxed);
 }
 
+// shared_binds: per second slot, valid (bit 31), the input (bits 0-4), the button's own action Hold (bit 5), the
+// second action Hold (bit 6)
+static std::atomic<uint32_t> s_shared[SharedMax];
+
+void setSharedInputs(const SharedInput* list, int count)
+{
+    uint32_t packed[SharedMax] = {};
+    for (int i = 0; i < count; ++i)
+    {
+        const SharedInput& in = list[i];
+        if (in.slot < 0 || in.slot >= SharedMax || in.input < 0 || in.input >= InputCount)
+            continue;
+        packed[in.slot] = 0x80000000u | uint32_t(in.input) | (in.firstHold ? 0x20u : 0u) | (in.secondHold ? 0x40u : 0u);
+    }
+    for (int k = 0; k < SharedMax; ++k)
+        s_shared[k].store(packed[k], std::memory_order_relaxed);
+}
+
 // quick_chat_mode: toggle (the default, Jah 2026-12-01) or hold
 static bool quickChatHold()
 {
@@ -867,6 +885,9 @@ Mapper::Mapper()
     ,   m_steer(0.0f)
     ,   m_steerUs(0)
     ,   m_hold{ {}, {}, {}, {}, {} }
+    ,   m_shared{}
+    ,   m_sharedHatEndUs{}
+    ,   m_sharedHatPoll{}
     ,   m_lobbyDownFired(false)
     ,   m_flickArmed{ false, false }
     ,   m_shiftEndUs{ { 0, 0 }, { 0, 0 } }
@@ -1205,8 +1226,72 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         if (nowUs - m_actHeldUs[i] < HoldUs)
             actHidden |= key;
     }
-    const uint32_t normal = (inputs & ~m_chorded & ~chatHidden & ~m_chatSwallow & ~hornHidden & ~driftHidden & ~lobbyHidden & ~actHidden) |
-                            chatPulse | holdPulse;
+    // shared_binds (Jah 2026-12-02): a button with two of the game's actions, one set to Press, the other to Hold.
+    // While driving it never reaches the game as itself: a tap (let go before HoldUs) sends the Press one for
+    // s_tapUs and two of the game's reads, held past HoldUs it sends the Hold one until let go. The button's own
+    // action is sent as the button, the second one as its hat direction (the race map's entry for it).
+    uint32_t sharedHidden = 0, sharedOn = 0;
+    bool hatOn[SharedMax] = {};
+    {
+        const uint32_t polls = s_polls.load(std::memory_order_relaxed);
+        for (int k = 0; k < SharedMax; ++k)
+        {
+            const uint32_t v = s_shared[k].load(std::memory_order_relaxed);
+            Hold& h = m_shared[k];
+            if (!driving || !(v & 0x80000000u) || (m_chorded & bit(Input(v & 0x1fu))))
+            {
+                h = {};
+                m_sharedHatEndUs[k] = 0;
+                continue;
+            }
+            const uint32_t key = bit(Input(v & 0x1fu));
+            const bool firstHold = (v & 0x20u) != 0, secondHold = (v & 0x40u) != 0;
+            sharedHidden |= key;
+            if (pressed & key)
+                h = { nowUs ? nowUs : 1, false, h.pulseEndUs, h.pulsePoll };
+            if (inputs & key)
+            {
+                if (h.sinceUs && !h.fired && nowUs - h.sinceUs >= HoldUs)
+                    h.fired = true;
+                if (h.fired)
+                {
+                    if (firstHold)
+                        sharedOn |= key;
+                    if (secondHold)
+                        hatOn[k] = true;
+                }
+            }
+            else
+            {
+                if (h.sinceUs && !h.fired)
+                {
+                    // a tap: the Press one(s)
+                    if (!firstHold)
+                    {
+                        h.pulseEndUs = nowUs + s_tapUs;
+                        h.pulsePoll = polls;
+                    }
+                    if (!secondHold)
+                    {
+                        m_sharedHatEndUs[k] = nowUs + s_tapUs;
+                        m_sharedHatPoll[k] = polls;
+                    }
+                }
+                h.sinceUs = 0;
+                h.fired = false;
+            }
+            if (h.pulseEndUs && (nowUs < h.pulseEndUs || polls - h.pulsePoll < 2))
+                sharedOn |= key;
+            else
+                h.pulseEndUs = 0;
+            if (m_sharedHatEndUs[k] && (nowUs < m_sharedHatEndUs[k] || polls - m_sharedHatPoll[k] < 2))
+                hatOn[k] = true;
+            else
+                m_sharedHatEndUs[k] = 0;
+        }
+    }
+    const uint32_t normal = (inputs & ~m_chorded & ~chatHidden & ~m_chatSwallow & ~hornHidden & ~driftHidden & ~lobbyHidden & ~actHidden &
+                             ~sharedHidden) | chatPulse | holdPulse | sharedOn;
     // steering=digital: the left stick is left, centre or right, and its X axis ramps to full lock and back as a
     // keyboard's steering does (the D-pad is not involved).
     const bool digital = digitalSteering();
@@ -1301,6 +1386,10 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         }
         state.pov[HatLeftStick + side] = hatAngle(nowUs < m_shiftEndUs[side][0], nowUs < m_shiftEndUs[side][1], false, false);
     }
+    // shared_binds' second actions: hat 0's directions in the race map's order (down, up, left, right; as the
+    // flicks' hats: ShiftDown at +0, ShiftUp at +1)
+    if (hatOn[0] || hatOn[1] || hatOn[2] || hatOn[3])
+        state.pov[0] = hatAngle(hatOn[1], hatOn[0], hatOn[2], hatOn[3]);
     return state;
 }
 

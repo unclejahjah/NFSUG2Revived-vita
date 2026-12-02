@@ -73,7 +73,12 @@ bool decided(const Wait* wait, const std::string& what, std::string* why)
 
 std::string entryValue(const data::Binds& binds, Entry entry)
 {
-    const unsigned mask = data::controlsOf(binds, entry);
+    return entryValue(binds, data::noSeconds(), entry);
+}
+
+std::string entryValue(const data::Binds& binds, const data::Seconds& seconds, Entry entry)
+{
+    const unsigned mask = data::controlsOf(binds, seconds, entry);
     std::string value;
     for (int c = 0; c < data::ControlCount; ++c)
     {

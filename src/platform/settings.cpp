@@ -66,6 +66,7 @@ const Setting s_table[] =
     ENUM("horn_button_mode", Controls, 0, "hold|press", "horn_button: hold (held a quarter of a second; a tap is still the button's) or press (the button only honks).", 0),
     ENUM("drift_button_mode", Controls, 0, "hold|press", "drift_button: hold (held a quarter of a second; a tap is still the button's) or press (at once).", 0),
     ENUM("headlights_mode", Controls, 1, "hold|press", "The Headlights action: press switches the lights at each press; hold only once held a quarter of a second.", 0),
+    STR("shared_binds", Controls, "", "Options > Controls > Customize: buttons with a second action (one set to Press, the other to Hold): the button of each of the race map's four spare entries (hat 0's directions), comma separated (dpad_left, cross...; empty for none).", 0),
     STR("hold_binds", Controls, "", "Options > Controls > Customize's Hold rows: the game's actions (world_map, nitrous...) that act only once their button is held a quarter of a second, comma separated.", 0),
     ENUM("quick_chat_mode", Controls, 0, "toggle|hold", "quick_chat_button: toggle (a press opens the menu, the next closes it) or hold (the menu while it is held; a tap is still the button's).", 0),
     ENUM("quick_chat_button", Controls, 2, "dpad_down|dpad_up|triangle|select|dpad_left|dpad_right|circle|square|cross|l|r|rear_l2|rear_r2|rear_l3|rear_r3", "Free roam's quick chat: hold this and press a phrase button (Vita Settings, Social); select: Select + the button.", 0),

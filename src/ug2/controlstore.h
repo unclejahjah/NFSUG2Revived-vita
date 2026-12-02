@@ -46,6 +46,10 @@ void setCustom(Backend& backend, const Record& record);     // stores the record
 // Customize edits: Custom only on a real change, else false.
 bool bindEntry(Backend& backend, controlsdata::Entry entry, controlsdata::Control control);
 bool removeEntry(Backend& backend, controlsdata::Entry entry);
+// The same with second binds (controlsdata::bindControlShared, cfg shared_binds): seconds is changed in place.
+bool bindEntryShared(Backend& backend, controlsdata::Entry entry, controlsdata::Control control, controlsdata::Seconds* seconds,
+                     uint32_t holdActions);
+bool removeEntryShared(Backend& backend, controlsdata::Entry entry, controlsdata::Seconds* seconds);
 Record forProfile(Backend& backend);        // what a profile save writes: always the custom record, never a preset
 // Puts record into the slot's entry of the profile block.
 void patchProfile(uint8_t* records, int slot, const Record& record);
