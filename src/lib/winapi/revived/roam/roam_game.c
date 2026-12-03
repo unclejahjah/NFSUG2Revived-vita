@@ -2594,10 +2594,10 @@ static void push_pose(Slot *s, rc_pose *P, int64_t newest, int64_t rt, float dt)
 #define TAG_LB0         (TAG_QC0 + TAG_QCN)   /* and the race lobby's panel: title, race, a line a player, two of keys (lb_panel) */
 #define TAG_LBN         24
 #define TAG_DH0         (TAG_LB0 + TAG_LBN)   /* and drift mode's HUD, the drift event's texts (dh_draw) */
-#define TAG_DHN         17
+#define TAG_DHN         19
 #define TAG_CL0         (TAG_DH0 + TAG_DHN)   /* and the chat log on the left: a name and a text a row (cl_panel) */
 #define TAG_CLN         12
-enum { DH_TITLE, DH_PTS, DH_BEST_L, DH_BEST, DH_TOT_L, DH_TOT, DH_MULT, DH_GAIN_L, DH_GAIN,
+enum { DH_TITLE, DH_PTS, DH_BEST_L, DH_BEST, DH_TOT_L, DH_TOT, DH_MULT, DH_GAIN_L, DH_GAIN, DH_ANG_L, DH_ANG,
        DH_TIME_L, DH_TIME, DH_ROW0 /* a drift battle's board: rank, name, points a row, two rows */ };   /* (TAG_DH0 + these) */
 #define DH_BIG_SOURCE   0x2da220aau   /* HUD_SingleRace's "+9999": Font_ConduitMdITCTT38bi, the drift event's points' */
 static inline int dh_big(int i){ return i == DH_PTS || i == DH_MULT; }
@@ -2960,7 +2960,8 @@ static uint32_t flag_texture(CPU *c, int i){
 #define FL_TOP          (FL_LB + FL_LBN)   /* the line at the top's: panel, rule, glyph (du_hud) */
 #define FL_TOPN         18
 #define FL_DH           (FL_TOP + FL_TOPN) /* drift mode's HUD: the drift event's three backings (dh_draw) */
-#define FL_DHN          (3 + 7 + 7 + 4)   /* (3 unused, the scores' box and the battle's box: UI_PANEL_N each, 4 rules) */
+#define FL_DHN          (3 + 7 + 7 + 4 + 5)   /* (3 unused, the scores' box and the battle's box: UI_PANEL_N each, 4 rules,
+                                               * the angle row's rule, track, centre mark, slide bar and wheels' tick) */
 #define FL_HB           (FL_DH + FL_DHN)   /* the HORN touch button's disc (hb_draw: UI_PANEL_N pieces) */
 #define FL_HBN          7
 #define FL_CL           (FL_HB + FL_HBN)   /* the chat log's panel on the left (cl_panel: UI_PANEL_N pieces) */
@@ -6233,7 +6234,7 @@ static void dh_draw(CPU *c, uint32_t pkg){
     g_ui_place = 2;
     float L = DH_RX - DH_W, R = DH_RX, tl = L + 8.f, tr = R - 8.f;
     ui_hide_imgs(c, FL_DH, 3);
-    ui_panel(c, FL_DH + 3, pkg, L, DH_Y0, DH_W, 92.f, 0, 0xffffffu, DH_BOX_A, 0.42f);
+    ui_panel(c, FL_DH + 3, pkg, L, DH_Y0, DH_W, 122.f, 0, 0xffffffu, DH_BOX_A, 0.42f);   /* (four rows: Angle the last) */
     dh_text(c, DH_BEST_L, pkg, "Best:", DH_GREY, 255, tl, DH_Y0 + 12.f, 0.9f, 4u);
     dh_text(c, DH_BEST, pkg, best, DH_LIME, 255, tr, DH_Y0 + 12.f, 1.f, 6u);
     ui_rect(c, FL_DH + 17, pkg, UI_BOX_W, L + 4.f, DH_Y0 + 24.f, DH_W - 8.f, 1.f, 0xffffffu, DH_RULE_A, 0.41f);
@@ -6243,6 +6244,41 @@ static void dh_draw(CPU *c, uint32_t pkg){
     ui_rect(c, FL_DH + 18, pkg, UI_BOX_W, L + 4.f, DH_Y0 + 66.f, DH_W - 8.f, 1.f, 0xffffffu, DH_RULE_A, 0.41f);
     dh_text(c, DH_TOT_L, pkg, "Total:", DH_GREY, 255, tl, DH_Y0 + 79.f, 0.9f, 4u);
     dh_text(c, DH_TOT, pkg, tot, 0xcfe9f2u, 200, tr, DH_Y0 + 79.f, 0.9f, 6u);
+    /* the angle, last in the box under Total (nfsu2.xyz's drift angle row, Jah 2026-12-03: "Angle" and the degrees,
+     * then a track: from its middle a bar toward the side the nose points off the car's travel, full at 90 degrees,
+     * amber from 75; a tick where the front wheels point, at the end at a 45 degree lock) */
+    float ang_y = DH_Y0 + 92.f;
+    {
+        float slip = 0.f, steer = 0.f;
+        uint32_t car = player_car();
+        if (ok(car, 0x410)){
+            float vx = MRF32(car + 0x70u), vy = MRF32(car + 0x74u);            /* its velocity (m/s) */
+            float fx = MRF32(car + 0x90u), fy = MRF32(car + 0x94u);            /* its forward ... */
+            float lx = MRF32(car + 0xa0u), ly = MRF32(car + 0xa4u);            /* ... and left, in the world */
+            float vf = vx * fx + vy * fy, vl = vx * lx + vy * ly;
+            if (vf * vf + vl * vl > 9.f)                                        /* above 3 m/s: the nose against the travel */
+                slip = -rc_atan2f(vl, vf) * (180.f / 3.14159265f);              /* (left of the travel positive) */
+            steer = (float)(int16_t)MR16(car + 0x40eu) * (360.f / 65536.f);     /* CAR_STEER: left positive */
+            if (!__builtin_isfinite(slip)) slip = 0.f;
+            if (!__builtin_isfinite(steer)) steer = 0.f;
+        }
+        int deg = (int)(slip < 0.f ? -slip + 0.5f : slip + 0.5f);
+        if (deg > 180) deg = 180;
+        int deep = deg >= 75;
+        char at[12]; snprintf(at, sizeof at, "%d\xb0", deg);
+        ui_rect(c, FL_DH + 21, pkg, UI_BOX_W, L + 4.f, ang_y, DH_W - 8.f, 1.f, 0xffffffu, DH_RULE_A, 0.41f);
+        dh_text(c, DH_ANG_L, pkg, "Angle:", DH_GREY, 255, tl, ang_y + 12.f, 0.9f, 4u);
+        dh_text(c, DH_ANG, pkg, at, deep ? 0xd8a020u : DH_LIME, 255, tr, ang_y + 12.f, 0.9f, 6u);
+        float tw = tr - tl, mid = tl + tw * 0.5f, ty = ang_y + 23.f;
+        ui_rect(c, FL_DH + 22, pkg, UI_BOX_W, tl, ty, tw, 3.f, 0xffffffu, 41, 0.41f);
+        ui_rect(c, FL_DH + 23, pkg, UI_BOX_W, mid - 0.5f, ty - 1.5f, 1.f, 6.f, 0xffffffu, 115, 0.40f);
+        float a = slip / 90.f; if (a > 1.f) a = 1.f; if (a < -1.f) a = -1.f;
+        float bl = (a < 0.f ? -a : a) * tw * 0.5f;
+        if (bl >= 0.5f) ui_rect(c, FL_DH + 24, pkg, UI_BOX_W, a >= 0.f ? mid - bl : mid, ty, bl, 3.f, deep ? 0xd8a020u : DH_LIME, 255, 0.40f);
+        else ui_hide_imgs(c, FL_DH + 24, 1);
+        float st = steer / 45.f; if (st > 1.f) st = 1.f; if (st < -1.f) st = -1.f;
+        ui_rect(c, FL_DH + 25, pkg, UI_BOX_W, mid - st * 0.48f * tw - 1.f, ty - 1.5f, 2.f, 6.f, 0xffffffu, 255, 0.39f);
+    }
     /* a drift battle under way: its clock, then the two of us by points */
     int battle = 0;
 #if DUELS
@@ -6253,7 +6289,7 @@ static void dh_draw(CPU *c, uint32_t pkg){
         int me_first = g_du.db_mine >= g_du.db_theirs;
         const char *nm[2] = { me_first ? (O.name[0] ? O.name : "You") : g_du.name, me_first ? g_du.name : (O.name[0] ? O.name : "You") };
         const char *pt[2] = { me_first ? ma : tb, me_first ? tb : ma };
-        float y = DH_Y0 + 96.f;
+        float y = DH_Y0 + 126.f;
         ui_panel(c, FL_DH + 10, pkg, L, y, DH_W, 76.f, 0, 0xffffffu, DH_BOX_A, 0.42f);
         dh_text(c, DH_TIME_L, pkg, "Time:", DH_GREY, 255, tl, y + 12.f, 0.9f, 4u);
         dh_text(c, DH_TIME, pkg, t, sec <= 10 ? 0xcf3030u : 0xffffffu, 255, tr, y + 12.f, 0.9f, 6u);
