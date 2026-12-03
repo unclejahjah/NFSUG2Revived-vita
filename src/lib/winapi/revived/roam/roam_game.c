@@ -13550,6 +13550,7 @@ static uint32_t g_cp_n_get(void){ return 0; }
 #if MPRACES
 /* ---- the phone's pages (phone_vita.c: Friends, Nearby, Races in the game's own SMS screen) ------------------------ */
 #include "phone.h"
+int roam_host_friend_names(char (*out)[33], int max);   /* roam_vita.cpp: the server's friends list */
 static const MpLobby *phone_lobby_of(uint32_t id){
     if (g_mp.st != MP_IDLE && g_mp.l.id) for (int k = 0; k < g_mp.l.n && k < RC_LOBBY_MAX; k++) if (g_mp.l.ids[k] == id) return &g_mp.l;
     for (int i = 0; i < g_mp.nseen; i++){
@@ -13571,7 +13572,40 @@ static void phone_join(PhoneRow *r, const MpLobby *l){
 int roam_game_phone_rows(int page, PhoneRow *rows, int max){
     if (!O.on || max <= 0) return 0;
     int n = 0;
-    if (page == PHONE_FRIENDS || page == PHONE_NEARBY){
+    if (page == PHONE_FRIENDS){
+        /* the server's friends list (all of them, here or not), then crew-mates here who are not on it */
+        static char names[64][33];
+        int nn = roam_host_friend_names(names, 64);
+        uint8_t used[PV_MAX] = {0};
+        for (int j = 0; j < nn && n < max; j++){
+            const PeerView *v = 0;
+            for (int i = 0; i < g_npv; i++) if (!strcasecmp(g_pv[i].name, names[j])){ v = &g_pv[i]; used[i] = 1; break; }
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            snprintf(r->name, sizeof r->name, "%s", names[j]);
+            const MpLobby *l = v ? phone_lobby_of(v->id) : 0;
+            char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
+            if (!v) snprintf(r->text, sizeof r->text, "%s  -  not in free roam", names[j]);
+            else if (l) snprintf(r->text, sizeof r->text, "%s  -  %s lobby, %d/%d", v->name, k, l->n, l->max);
+            else if (v->roams) snprintf(r->text, sizeof r->text, "%s  -  %s, %.0f m", v->name, v->paused ? "paused" : "free roam", (double)v->dist);
+            else snprintf(r->text, sizeof r->text, "%s  -  in the menus", v->name);
+            r->tint = !v ? PHONE_TINT_BLUE : l ? PHONE_TINT_AMBER : PHONE_TINT_GREEN;
+            r->open = !v || !v->roams;
+            phone_join(r, l);
+        }
+        for (int i = 0; i < g_npv && n < max; i++){
+            const PeerView *v = &g_pv[i];
+            if (used[i] || !v->crew) continue;
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            snprintf(r->name, sizeof r->name, "%s", v->name);
+            const MpLobby *l = phone_lobby_of(v->id);
+            char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
+            if (l) snprintf(r->text, sizeof r->text, "%s  -  crew, %s lobby, %d/%d", v->name, k, l->n, l->max);
+            else snprintf(r->text, sizeof r->text, "%s  -  crew, %s", v->name, v->roams ? "free roam" : "in the menus");
+            r->tint = l ? PHONE_TINT_AMBER : v->roams ? PHONE_TINT_GREEN : PHONE_TINT_BLUE;
+            r->open = !v->roams;
+            phone_join(r, l);
+        }
+    } else if (page == PHONE_NEARBY){
         int order[PV_MAX], m = 0;
         for (int i = 0; i < g_npv; i++) if (page == PHONE_NEARBY || g_pv[i].crew) order[m++] = i;
         for (int a = 1; a < m; a++)                                      /* (nearest first) */
@@ -13579,6 +13613,7 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
         for (int j = 0; j < m && n < max; j++){
             const PeerView *v = &g_pv[order[j]];
             PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            snprintf(r->name, sizeof r->name, "%s", v->name);
             const MpLobby *l = phone_lobby_of(v->id);
             char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
             if (l) snprintf(r->text, sizeof r->text, "%s  -  %s lobby, %d/%d", v->name, k, l->n, l->max);
@@ -13613,3 +13648,14 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
 /* phone_vita.c: free roam with others is on (the phone's pages of ours are added) */
 int roam_game_phone_on(void){ return O.on; }
 #endif
+/* plates_vita.c: our plate changed (the Car Shop's Stance page): the HELLOs carry it from the next tick on, as a name
+ * picked while the game runs (name_follow) */
+void roam_game_plate_changed(const char *plate){
+    if (!O.on || !g_net_ok) return;
+    roam_plat_lock();
+    snprintf(g_s.conf.plate, sizeof g_s.conf.plate, "%s", plate ? plate : "");
+    g_s.hub_hello_tx = INT64_MIN / 4;
+    for (int i = 0; i < RC_TABLE; i++) if (g_s.peer[i].state != RC_PS_FREE) g_s.peer[i].last_hello_tx = INT64_MIN / 4;
+    roam_plat_unlock();
+    rlog("[roam] f=%ld my plate: %s\n", rh_frame(), plate && plate[0] ? plate : "the game's own");
+}

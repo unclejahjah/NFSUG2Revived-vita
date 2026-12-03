@@ -24,12 +24,12 @@
 const char *roam_opt(const char *name);   /* roam_vita.cpp */
 void roam_log(const char *fmt, ...);
 
-const char *roam_host_plate_mine(void){
-    static int read;
-    static char mine[RC_PLATE_MAX + 1];
-    if (read) return mine;
-    read = 1;
-    const char *v = roam_opt("NFSU2_LICENSE_PLATE");
+static int  g_plate_read;
+static char g_plate[RC_PLATE_MAX + 1];
+int  roam_host_ini_value(const char *key, char *out, int n);   /* roam_vita.cpp: the .ini's [FreeRoam] key, read now */
+void roam_game_plate_changed(const char *plate);             /* roam_game.c: the HELLOs carry the new one */
+
+static void plate_take(const char *v){
     char t[RC_PLATE_MAX + 2] = {0};
     size_t n = 0;
     for (; v && v[n] && n <= RC_PLATE_MAX; n++) t[n] = (char)toupper((unsigned char)v[n]);
@@ -41,10 +41,22 @@ const char *roam_host_plate_mine(void){
         roam_log("[plates] Plate: not allowed: the game's own");
         n = 0;
     }
-    memcpy(mine, t, n);
-    mine[n] = 0;
-    if (n) roam_log("[plates] ours: %s", mine);
-    return mine;
+    memcpy(g_plate, t, n);
+    g_plate[n] = 0;
+    roam_log("[plates] ours: %s", n ? g_plate : "the game's own");
+}
+const char *roam_host_plate_mine(void){
+    if (!g_plate_read){ g_plate_read = 1; plate_take(roam_opt("NFSU2_LICENSE_PLATE")); }
+    return g_plate;
+}
+/* src/ug2/options_menu.cpp: the Plate row changed (the Car Shop's Stance page, Vita Settings): the .ini's again, now */
+void plates_reload(void){
+    char v[32] = "";
+    roam_host_ini_value("Plate", v, (int)sizeof v);
+    g_plate_read = 1;
+    char was[RC_PLATE_MAX + 1]; memcpy(was, g_plate, sizeof was);
+    plate_take(v);
+    if (strcmp(was, g_plate)) roam_game_plate_changed(g_plate);
 }
 
 /* ---- the drawing ------------------------------------------------------------------------------------------------ */

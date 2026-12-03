@@ -2,8 +2,9 @@
  * Nearby and Races after its Inbox, Game Tips, Special Events, Rachel and Unlocks (L/R or the D-pad's left and right),
  * each row the game's own (its envelope, tinted, and one line of text), as Jah picked from the mockups (2026-12-03,
  * previews/phone-menu/phone-A-cingular-*.png).  Cross on a row joins that player's race lobby, or that lobby, from
- * wherever you are (an invite's Join, roam_game.c mp_far_join), and the phone closes; Square (the game's Delete) does
- * nothing on these pages.  Only with free roam with others on.
+ * wherever you are (an invite's Join, roam_game.c mp_far_join), and the phone closes; Square (the game's Delete) on a
+ * player opens the Vita keyboard for a message to them (the phone closes). Friends: the server's friends list, here or
+ * not, then crew-mates here.  Only with free roam with others on.
  *
  * The game (v1.2 NA), src/ug2/phone_hooks.cpp's natives:
  *   0x4E1BF0  the screen's constructor (thiscall, 1 arg): its category scroller (+0xFC) gets one item per kind of
@@ -25,6 +26,7 @@
 void roam_log(const char *fmt, ...);
 int  roam_game_phone_on(void);
 void roam_plat_lobby_input(int act, uint32_t host, uint32_t lobby, uint32_t race);
+int  roam_host_message_to(const char *name);   /* roam_vita.cpp: the Vita keyboard for a message to name */
 #define ROAM_LB_JOIN    4
 
 #define FN_NEW          0x00575620u   /* cdecl (size): operator new */
@@ -49,7 +51,7 @@ void roam_plat_lobby_input(int act, uint32_t host, uint32_t lobby, uint32_t race
 #define MSG_SZ          20u
 
 static const char *const TITLE[PHONE_PAGES] = { "Friends", "Nearby", "Races" };
-static const char *const EMPTY[PHONE_PAGES] = { "No friends or crew in free roam right now", "Nobody else in free roam right now",
+static const char *const EMPTY[PHONE_PAGES] = { "No friends yet: nose to nose in free roam, then Add friend", "Nobody else in free roam right now",
                                                 "No race lobbies open right now" };
 static uint32_t g_blk;                 /* ours in the game's memory: ROWS entries, ROWS messages, a text */
 static PhoneRow g_rows[ROWS];
@@ -133,11 +135,19 @@ int phone_message(uint32_t scr, uint32_t msg, int *back){
     *back = 0;
     int p = page_of(scr);
     if (p < 0) return 0;
-    if (msg == 0xc519bfc0u) return 1;                                     /* (Delete: nothing to delete here) */
-    if (msg != 0x0c407210u && msg != 0x406415e3u) return 0;
+    int square = msg == 0xc519bfc0u;                                     /* (the game's Delete) */
+    if (!square && msg != 0x0c407210u && msg != 0x406415e3u) return 0;
     uint32_t it = guest_rd32(scr + SCR_CUR_ROW), m = it ? guest_rd32(it + 0x18u) : 0;
     if (!g_blk || m < MSG(0) || m >= MSG(ROWS) || p != g_page) return 1;
     int i = (int)((m - MSG(0)) / MSG_SZ);
+    if (square){
+        /* Square: a typed message to that player (the Vita keyboard; friends only on the server's side) */
+        if (i < g_n && g_rows[i].name[0] && roam_host_message_to(g_rows[i].name)){
+            roam_log("[phone] %s row %d: a message to %s", TITLE[p], i, g_rows[i].name);
+            *back = 1;
+        }
+        return 1;
+    }
     if (i >= g_n || !g_rows[i].host){ roam_log("[phone] %s row %d: nothing to join", TITLE[p], i); return 1; }
     roam_log("[phone] %s row %d: joining lobby %08x of %08x", TITLE[p], i, g_rows[i].lobby, g_rows[i].host);
     roam_plat_lobby_input(ROAM_LB_JOIN, g_rows[i].host, g_rows[i].lobby, g_rows[i].race);

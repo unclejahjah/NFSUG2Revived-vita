@@ -25,6 +25,7 @@ void revived_friend_ask(const std::string& name);
 std::string revived_friend_status(unsigned* version);
 // src/lib/winapi/revived/roam/stance_vita.c: the stance read from the .ini again at the next car drawn
 extern "C" void stance_reload(void);
+extern "C" void plates_reload(void);
 extern "C" int stance_menu_get(const char* key, char* out, int n);
 extern "C" void stance_menu_set(const char* key, const char* value);
 
@@ -193,6 +194,9 @@ const Item StanceShop[] = {
     { "Hood", Car, "Hood", Choice, OPTIONS(HoodOff), "0", 0, nullptr,
       "Take this car's hood off: the engine shows, in races, free roam and the menus. Players near you in free roam "
       "see it too. Your hood part stays yours." },
+    // our license plate (plates_vita.c): one for every car, as nfsu2.xyz's; on your car at once, and friends see it
+    { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
+      "Up to 8 letters and digits on your plate, the same on every car. Players near you in free roam see it." },
 };
 
 const Item Multiplayer[] = {
@@ -334,8 +338,6 @@ const Item FreeRoam[] = {
 // NFSU2 Revived's other free-roam features, a page of their own: the game's options list draws no text for the rows
 // past the 13th (Free Roam had 21; 2026-11-26 the last ones were invisible, but still changed with Left/Right).
 const Item FreeRoamExtras[] = {
-    { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
-      "Up to 8 letters and digits on your car's plate. Players near you in free roam see it. Read at start-up." },
     { "Player messages", Ini, "Messages", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "A line at the top of the screen when a player joins free roam, leaves, goes into a race or opens a race "
       "nearby. Never while you race." },
@@ -1226,6 +1228,12 @@ bool applyLive(int g, int i)
     const Item& it = item(g, i);
     // The stance's switch: stance_vita.c reads the .ini again at the next car it draws.
     static const char* const StanceKeys[] = { "Stance" };
+    // ...and our plate: plates_vita.c reads it again now (the car shown wears it, friends get it)
+    if (it.store == Ini && !strcmp(it.key, "Plate"))
+    {
+        plates_reload();
+        return true;
+    }
     if (it.store == Car)
         return true;        // (the page's car, drawn with it at once)
     if (it.store == Ini)

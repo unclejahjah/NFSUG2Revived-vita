@@ -6,6 +6,7 @@ enum { PHONE_FRIENDS = 0, PHONE_NEARBY = 1, PHONE_RACES = 2, PHONE_PAGES = 3 };
 enum { PHONE_TINT_GREEN = 0, PHONE_TINT_AMBER = 6, PHONE_TINT_MINT = 3, PHONE_TINT_BLUE = 2 };   /* the envelope's colours (0x4974A0) */
 typedef struct {
     char     text[96];
+    char     name[33];            /* the player's (Friends, Nearby): Square messages them */
     uint8_t  tint, open;          /* the envelope's colour, and open (1) or closed */
     uint32_t host, lobby, race;   /* X joins this lobby (host 0: nothing to join) */
 } PhoneRow;

@@ -754,6 +754,28 @@ static void messageFrame()
     roam_log("[roam] chat: a message to %s (%u characters)", to.c_str(), unsigned(body.size()));
 }
 
+// phone_vita.c (the phone's Friends page): the friends list as the server last sent it (asked again at most every
+// 20 s), and a typed message to one of them (Square on their row)
+extern "C" int roam_host_friend_names(char (*out)[33], int max)
+{
+    askFriendList(pf::ticksUs());
+    pthread_mutex_lock(&s_chatLock);
+    int n = 0;
+    for (const std::string& f : s_friendNames)
+    {
+        if (n >= max)
+            break;
+        snprintf(out[n++], 33, "%s", f.c_str());
+    }
+    pthread_mutex_unlock(&s_chatLock);
+    return n;
+}
+
+extern "C" int roam_host_message_to(const char* name)
+{
+    return name && *name && startMessage(name) ? 1 : 0;
+}
+
 // ---- notices: the page's lines over the game (a player joined free roam, left, went into a race; a lobby nearby)
 // nfsu2.xyz's page shows them in a log on the left; here each takes the HUD's top line for NoticeUs, one after the
 // other, when quick chat and the races and outruns have nothing to say there. They come from the link's thread.
