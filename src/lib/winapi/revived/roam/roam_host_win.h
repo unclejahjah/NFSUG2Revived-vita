@@ -103,7 +103,12 @@ void showoff_car(CPU *c, int k, uint32_t car, uint8_t open);
     ((void)(c), (void)(k), (void)(car), (void)(peer), (void)(e), (void)(f), (void)(n), (void)(d))
 /* no license plates of our own here: the companion sends none, and friends' cars wear the game's (plates.c needs the
  * port's overrides of the cars' drawing) */
+#ifdef ROAM_VITA_PLATES
+const char *roam_host_plate_mine(void);   /* the Vita port: plates_vita.c (the .ini's Plate) */
+#define rh_plate_mine()  roam_host_plate_mine()
+#else
 #define rh_plate_mine()  ""
+#endif
 #define rh_plate_car(k, car, text) ((void)(k), (void)(car), (void)(text))
 #define rh_plates_forget() ((void)0)
 #ifdef ROAM_VITA_SHOWOFF

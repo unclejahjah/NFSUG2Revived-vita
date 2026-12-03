@@ -43,6 +43,7 @@ extern "C"
 #include <cstdio>
 #include <sys/stat.h>
 #include <cstdlib>
+#include "mp/cpu_regs.h"   // (the C files' CPU: gpsdistance_hud's registers)
 #include <cstring>
 #include <strings.h>
 #include <string>
@@ -71,6 +72,8 @@ void roam_vita_host_room_release(void);
 int roam_host_hud_line(char* tx, int n);
 int roam_host_chat_menu(const char** title, const char** keys, const char** texts, int max, char* hint, int hintSize);
 void roam_host_net_thread(void);
+void hiddenraces_frame(void);        // hiddenraces.c: Show hidden races (HiddenRaces)
+void gpsdistance_hud(struct CPU* c); // gpsdistance.c: GPS distance (GpsDistance)
 uint64_t roam_host_run_us(void);
 void revived_link_control_send(const char* json);   // revived_link.cpp
 uint32_t roam_win_call(uint32_t fn, uint32_t ecx, uint32_t edx, int n, const uint32_t* args);
@@ -129,6 +132,13 @@ const struct { const char *name, *key, *def; } Opts[] = {
     { "NFSU2_ROAM_SHOWOFF",     "ShowOff",     "1" },
     // the lines nfsu2.xyz shows over the game (a player joined free roam, left, went into a race): the HUD's top line
     { "NFSU2_ROAM_NOTICES",     "Messages",    "1" },
+    // nfsu2.xyz's mods, free roam with others on or off: the career's hidden races on the map (hiddenraces.c), the
+    // distance to the GPS destination under its arrow (gpsdistance.c)
+    { "NFSU2_SHOW_HIDDEN_RACES", "HiddenRaces", "0" },
+    { "NFSU2_GPS_DISTANCE",     "GpsDistance", "0" },
+    // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
+    // license_plate, roam_core.c's HELLO, core 17): "" the game's own
+    { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },
     { "NFSU2_ROAM_SAY1",        "Say1",        "0"  },   // Hey!
     { "NFSU2_ROAM_SAY2",        "Say2",        "2"  },   // Thanks!
     { "NFSU2_ROAM_SAY3",        "Say3",        "12" },   // Race?
@@ -139,6 +149,7 @@ const struct { const char *name, *key, *def; } Opts[] = {
 const int OptCount = int(sizeof(Opts) / sizeof(Opts[0]));
 std::string s_values[OptCount];
 bool s_haveIni = false;
+bool s_roamLive = false;   // free roam with others started (freeroam::frame)
 
 void trim(std::string& s)
 {
@@ -1374,6 +1385,17 @@ namespace ug2 { namespace freeroam
 void frame(win32::WinApplication* app, x86::CPU& cpu)
 {
     static int s_state = 0;   // 0 not looked yet, 1 on, -1 off
+    // nfsu2.xyz's mods that need no free roam with others: the .ini read once, then theirs every frame
+    static bool s_modsIni = false;
+    if (!s_modsIni)
+    {
+        s_modsIni = true;
+        if (!s_haveIni)
+            loadIni();
+    }
+    if (!nfsu2_guest_base)
+        nfsu2_guest_base = win32::g_guestBase;
+    hiddenraces_frame();
     if (s_state < 0)
         return;
     if (!s_state)
@@ -1405,6 +1427,7 @@ void frame(win32::WinApplication* app, x86::CPU& cpu)
         if (optOn(roam_opt("NFSU2_ROAM_LABELS")))
             rc::st8(0x008500C9, 1);
         s_state = 1;
+        s_roamLive = true;
         roam_log("[roam] free roam with others (NFSU2FreeRoam, as the PC plugin), settings %s, through the Revived "
                  "server", IniPath);
         (void)GameFolder;
@@ -1472,7 +1495,28 @@ GuestScope::~GuestScope()
 
 void hud(win32::WinApplication* app, x86::CPU& cpu)
 {
-    if (!nfsu2_guest_base || s_cpu)   // (free roam not started, or inside its own frame)
+    if (s_cpu)   // (inside free roam's own frame)
+        return;
+    // GPS distance (gpsdistance.c), free roam with others on or off: the HUD step's registers (esi its Player), its
+    // scratch 256 bytes below the stack and its guest calls 1 KB below that, so they never run over it
+    if (!nfsu2_guest_base)
+        nfsu2_guest_base = win32::g_guestBase;
+    if (optOn(roam_opt("NFSU2_GPS_DISTANCE")))
+    {
+        ::CPU regs = {};
+        regs.esi = cpu.esi;
+        regs.esp = cpu.esp;
+        regs.edx = cpu.edx;
+        const x86::reg32 esp = cpu.esp;
+        cpu.esp = (esp - 0x500) & ~15u;
+        s_app = app;
+        s_cpu = &cpu;
+        gpsdistance_hud(&regs);
+        s_app = nullptr;
+        s_cpu = nullptr;
+        cpu.esp = esp;
+    }
+    if (!s_roamLive)   // (free roam with others not started)
         return;
     static int s_labels = -1;
     if (s_labels < 0)

@@ -166,6 +166,12 @@ const Item Mods[] = {
     { "Stance", Ini, "Stance", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
       "Camber, offset and tire width per car (Stance Mod by Archie, as on nfsu2.xyz), set in Customize's Body Shop "
       "(Stance, after Rims). Only the look changes; players near you in free roam see it." },
+    { "Show hidden races", Ini, "HiddenRaces", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
+      "The career's 33 hidden races on the map like the others (Show Hidden Races Mod by MaxHwoy, as on nfsu2.xyz). "
+      "Read at start-up." },
+    { "GPS distance", Ini, "GpsDistance", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
+      "The distance to your GPS destination under the GPS arrow, in your Speedometer Units (GPS Distance by "
+      "roman01la, as on nfsu2.xyz). Read at start-up." },
 };
 
 // The Car Shop's Stance page (Customize, Body Shop, Stance after Rims: menu_entry.cpp): the stance of the car driven,
@@ -303,6 +309,8 @@ const Item FreeRoam[] = {
       "The flag the other players see before your name. Players on nfsu2.xyz pick from the same list." },
     { "Other flag", Ini, "Flag", Text, nullptr, 0, "", 8, "None",
       "Any other flag by its two-letter country code (de, jp, br), or gb-eng style for a nation." },
+    { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
+      "Up to 8 letters and digits on your car's plate. Players near you in free roam see it. Read at start-up." },
     { "Show flags", Ini, "ShowFlags", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "Show the flags before the names over the cars on your screen. The others still see yours." },
     { "Race rings", Ini, "RaceRings", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
@@ -551,6 +559,14 @@ const char IniTemplate[] =
     "\n"
     "; players you never see in free roam, nor they you: names as over cars, joined by commas (up to 32)\n"
     "Blocked =\n"
+    "\n"
+    "; your license plate, up to 8 letters and digits, seen by the players near you (empty = the game's own)\n"
+    "Plate =\n"
+    "\n"
+    "; nfsu2.xyz's mods, free roam on or off: the career's hidden races on the map, and the distance to the GPS\n"
+    "; destination under its arrow (1 on, 0 off)\n"
+    "HiddenRaces = 0\n"
+    "GpsDistance = 0\n"
     "\n"
     "; 1 = friends' cars are solid; 0 = ghost cars you drive through; none = traffic is a ghost too\n"
     "Collide = 0\n"
@@ -964,7 +980,12 @@ bool save()
             else
             {
                 if (!haveIni && !iniChanged)
+                {
                     splitLines(IniTemplate, &ini);
+                    // a first .ini for another of its rows (Show hidden races, GPS distance) leaves free roam off
+                    if (strcmp(it.key, "Enable"))
+                        iniSet(ini, FreeRoamSection, "Enable", "0");
+                }
                 iniSet(ini, FreeRoamSection, it.key, s_values[p][i]);
                 iniChanged = true;
             }
