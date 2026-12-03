@@ -106,6 +106,23 @@ static uint32_t record(uint32_t h){
     }
     return 0;
 }
+/* record r is of car type `type` (a ride's +0: the car type's index).  The front end's records are of two classes
+ * (SPEED2.EXE): vtable 0x79AADC (the 20 at FECars +0x544, 0x434 bytes each) keeps the car type's index at +0x18
+ * (0x503A60 answers its hash from it); vtable 0x79B12C (the ones at +0x5954, 0x7F8 bytes each) keeps the car type's
+ * name hash (CarTypeInfo +0xD0) at +0x20 (0x503B00 answers it, 0x503AE0 looks it up with 0x610130).  The old test
+ * compared +0x20 with the index, which never held for either class: no front end car (the main menu's, the garage's)
+ * was ever drawn with its stance or with its hood off. */
+#define VT_REC_INDEX    0x0079aadcu
+#define VT_REC_HASH     0x0079b12cu
+#define G_CARTYPES      0x008a1cccu   /* CarTypeInfo[] (0x890 bytes each), +0xD0 the name's hash */
+static int record_is_type(uint32_t r, uint32_t type){
+    if (!r || !guest_ok(r, R_TYPE + 4u) || type >= 256u) return 0;
+    uint32_t vt = MR32(r), types = MR32(G_CARTYPES);
+    if (vt == VT_REC_INDEX) return MR32(r + 0x18u) == type;
+    uint32_t ti = types ? types + type * 0x890u : 0, h = ti && guest_ok(ti, 0xd4u) ? MR32(ti + 0xd0u) : 0;
+    if (vt == VT_REC_HASH) return h && MR32(r + R_TYPE) == h;
+    return MR32(r + R_TYPE) == type || (h && MR32(r + R_TYPE) == h) || MR32(r + 0x18u) == type;   /* (another class) */
+}
 /* player 1's profile now: its name, whether or not +0x20 says one is loaded (with that flag's "none" test15's stances
  * were likely kept in memory only, never written); "Default" with no name at all */
 static const char *profile(void){
@@ -332,8 +349,7 @@ static const StanceV *fe_car(uint32_t ride){
         if (!hs[i] || (i && hs[i] == d)) continue;
         Entry *e = entry(hs[i]);
         uint32_t r = e ? entry_car(e) : 0;
-        /* (the record's car type at +0x20 and its parts' +8: whichever of them is the ride's car type index) */
-        if (r && (MR32(r + R_TYPE) == type || MR32(r + R_PARTS + 8u) == type)){ v = &e->v; got = hs[i]; }
+        if (record_is_type(r, type)){ v = &e->v; got = hs[i]; }
     }
     static uint32_t said_type = 0xffffffffu, said_h = 1;
     if (type != said_type || got != said_h){
@@ -549,7 +565,7 @@ static int nohood_fe(uint32_t ride){
     for (int i = 0; i < 3; i++){
         Look *l = look(hs[i]);
         uint32_t r = l && (l->flags & LOOK_NOHOOD) ? look_car(l) : 0;
-        if (r && (MR32(r + R_TYPE) == type || MR32(r + R_PARTS + 8u) == type)) return 1;
+        if (record_is_type(r, type)) return 1;
     }
     return 0;
 }
@@ -560,7 +576,7 @@ int nohood_wire_mine(void){ return nohood_mine(); }
 int nohood_ride_mine(uint32_t ride){
     if (!guest_ok(ride, 4u) || !nohood_mine()) return 0;
     uint32_t r = record(driven());
-    return r && (MR32(r + R_TYPE) == MR32(ride) || MR32(r + R_PARTS + 8u) == MR32(ride));
+    return record_is_type(r, MR32(ride));
 }
 /* src/ug2/showoff_hooks.cpp's natives: the drawn car's hood is open, part 0 of 0x433CD0 and 0x434610 */
 int hood_open_forced(void){ return g_hood_forced; }

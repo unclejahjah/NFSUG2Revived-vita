@@ -6285,8 +6285,9 @@ static void dh_draw(CPU *c, uint32_t pkg){
 /* The HORN touch button (Jah 2026-11-26: the horn off D-pad Left, a small button on the screen; "a circular red
  * button with no text"): just above the N2O meter on the screen's right edge, a red disc (ui_panel's white pieces,
  * tinted, its corners' rounds meeting: as wide as tall and no taller than 2 x UI_R), brighter while it honks.
- * controls.cpp takes a touch there (HornTouch*: 896..960, 290..350 of the 960 x 544 panel); its middle here at
- * 937, 318 of the panel, in HUD units from the right edge (widescreen place 2: 544 / 480 to the pixel) */
+ * controls.cpp takes a touch there (HornTouch*: 890..960, 312..368 of the 960 x 544 panel); its middle here at
+ * 929, 340 of the panel, in HUD units from the right edge (widescreen place 2: 544 / 480 to the pixel).  Jah
+ * 2026-12-02: a little closer to the N2O meter (was 937, 318) */
 #ifdef ROAM_HORN_BUTTON
 static int g_hb_drawn;
 static void hb_hide(CPU *c){ ui_hide_imgs(c, FL_HB, FL_HBN); g_hb_drawn = 0; }
@@ -6294,7 +6295,7 @@ static void hb_draw(CPU *c, uint32_t pkg){
     extern int roam_host_horn_button(int *lit);
     int lit = 0;
     if (!roam_host_horn_button(&lit)){ if (g_hb_drawn) hb_hide(c); return; }
-    const float k = 480.f / 544.f, d = 30.f, cx = 640.f - (960.f - 937.f) * k, cy = 318.f * k;
+    const float k = 480.f / 544.f, d = 30.f, cx = 640.f - (960.f - 929.f) * k, cy = 340.f * k;
     /* Jah 2026-12-01: the button in the shape of a horn: roam_vita.cpp's picture of one (an air horn and two sound
      * waves, white, tinted red here), a black copy a little down and right behind it so that it reads on a bright
      * street; the disc only while the picture is not there */
@@ -8705,9 +8706,9 @@ static void mp_labels(CPU *c){
  * stop).  Where a race's career marker is gone (a multiplayer-only spot,
  * MPS_ONLY) we play the same rings with slots of our own (made as the
  * game's: 0x605410, then 0x48B8B0 fills +0x20 with the group's emitters):
- * the RING_N nearest within RING_SEE_M, the race type's own ring while
- * nobody hosts there, and RING_LOBBY's group (the .ini's RingLobby, a
- * different colour) while a lobby is open there.  Ours are stopped whenever
+ * the RING_N nearest within RING_SEE_M, always the race type's own ring
+ * (the same whether or not a lobby is open there: the .ini's old RingLobby
+ * swap to another effect is no longer used).  Ours are stopped whenever
  * the player is not in free roam (before a track unloads: a race trip, a
  * shop, the menus) and forgotten when the game's manager is made again */
 #define RING_SEE_M      200.f         /* as the game's (0x7A5734) */
@@ -8727,7 +8728,6 @@ static struct {
     struct { uint32_t slot, hash; uint8_t on, used; } p[RING_POOL];
     uint32_t lobby_hash, said_race[RING_N]; uint8_t said_gold[RING_N];
 } g_ring;
-static char g_ring_lobby[32] = "XEE_WORLD_CHALLENGE";
 /* a race's own ring: its map type as the game's (0x5002E0: SUV, URL, else by +0xF: 0 and 3 circuit, 1 sprint,
  * 2 Street X, 4 drag, 5 drift) */
 static const char *ring_of(uint32_t r){
@@ -8795,7 +8795,7 @@ static void mp_rings(CPU *c){
         float x = MRF32(sp->trig + 4u), y = MRF32(sp->trig + 8u), z = MRF32(sp->trig + 0x14u);
         float cx = (sp->box[0] + sp->box[2]) / 2, cy = (sp->box[1] + sp->box[3]) / 2;
         int gold = ring_lobby(sp, cx, cy);
-        const char *grp = gold && g_ring_lobby[0] ? g_ring_lobby : ring_of(sp->race);
+        const char *grp = ring_of(sp->race);               /* constant: no other ring while a lobby is open */
         uint32_t k = ring_slot(c, grp);
         if (!k) continue;
         uint32_t sl = g_ring.p[k - 1].slot, pos = gvec(g_gmem + TAG_SCR, x, y, z);
@@ -9923,10 +9923,6 @@ static void init_once(CPU *c){
     O.labels = env_int("NFSU2_ROAM_LABELS", 1, 0, 1);
     O.flags_shown = env_int("NFSU2_ROAM_SHOW_FLAGS", 1, 0, 1);   /* the flags before the names drawn here (1) or not */
     O.rings = env_int("NFSU2_ROAM_RACE_RINGS", 1, 0, 1);         /* rings on the ground at multiplayer-only race spots */
-#if MPRACES
-    {   const char *rl = opt("NFSU2_ROAM_RING_LOBBY");                  /* the lobby's ring: an effect group's name, empty: the race's own */
-        if (rl) snprintf(g_ring_lobby, sizeof g_ring_lobby, "%s", rl); }
-#endif
     O.spawn_m = env_int("NFSU2_ROAM_SPAWN_M", SPAWN_M, 0, 1000);
     O.hit_share = env_int("NFSU2_ROAM_HIT_SHARE", -1, -1, 100);
     O.test_mass = env_int("NFSU2_ROAM_TEST_MASS", 0, 0, 20000);

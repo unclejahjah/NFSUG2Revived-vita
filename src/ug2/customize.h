@@ -16,6 +16,8 @@ using controlsdata::Entry;
 
 // The entry's value: icon tokens, "Touchscreen", or empty for None.
 std::string entryValue(const controlsdata::Binds& binds, Entry entry);
+// The same with the buttons it is a second action on (cfg shared_binds).
+std::string entryValue(const controlsdata::Binds& binds, const controlsdata::Seconds& seconds, Entry entry);
 
 const uint32_t SpareAction = 11;    // armed for Free Look: no race action uses it
 // The action the PC capture (0x5C2100) is armed with.
