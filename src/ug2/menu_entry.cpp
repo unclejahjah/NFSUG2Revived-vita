@@ -502,6 +502,7 @@ void rowReact(win32::WinApplication* app, x86::CPU& cpu)
         // the Car Shop's Stance page: moving a value turns the stance on, so the car shows it (not the Hood row's: the
         // hood off is the car's own, stance or not)
         if (s_stance && g == options::stanceGroup() && i > 0 && strcmp(options::itemLabel(g, i), "Hood") != 0 &&
+            strcmp(options::itemLabel(g, i), "Wing") != 0 && strcmp(options::itemLabel(g, i), "Ride height") != 0 &&
             !options::stanceIsOn())
         {
             options::stanceTurnOn();
