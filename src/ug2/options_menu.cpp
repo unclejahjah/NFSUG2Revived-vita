@@ -309,8 +309,6 @@ const Item FreeRoam[] = {
       "The flag the other players see before your name. Players on nfsu2.xyz pick from the same list." },
     { "Other flag", Ini, "Flag", Text, nullptr, 0, "", 8, "None",
       "Any other flag by its two-letter country code (de, jp, br), or gb-eng style for a nation." },
-    { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
-      "Up to 8 letters and digits on your car's plate. Players near you in free roam see it. Read at start-up." },
     { "Show flags", Ini, "ShowFlags", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "Show the flags before the names over the cars on your screen. The others still see yours." },
     { "Race rings", Ini, "RaceRings", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
@@ -336,6 +334,8 @@ const Item FreeRoam[] = {
 // NFSU2 Revived's other free-roam features, a page of their own: the game's options list draws no text for the rows
 // past the 13th (Free Roam had 21; 2026-11-26 the last ones were invisible, but still changed with Left/Right).
 const Item FreeRoamExtras[] = {
+    { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
+      "Up to 8 letters and digits on your car's plate. Players near you in free roam see it. Read at start-up." },
     { "Player messages", Ini, "Messages", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "A line at the top of the screen when a player joins free roam, leaves, goes into a race or opens a race "
       "nearby. Never while you race." },
