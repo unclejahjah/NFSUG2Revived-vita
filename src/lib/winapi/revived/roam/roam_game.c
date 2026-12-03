@@ -13546,3 +13546,70 @@ void roam_game_goals(CPU *c, void (*orig)(CPU *)){
 /* the Windows plugin and the Vita: no co-op (its count for the logs) */
 static uint32_t g_cp_n_get(void){ return 0; }
 #endif
+
+#if MPRACES
+/* ---- the phone's pages (phone_vita.c: Friends, Nearby, Races in the game's own SMS screen) ------------------------ */
+#include "phone.h"
+static const MpLobby *phone_lobby_of(uint32_t id){
+    if (g_mp.st != MP_IDLE && g_mp.l.id) for (int k = 0; k < g_mp.l.n && k < RC_LOBBY_MAX; k++) if (g_mp.l.ids[k] == id) return &g_mp.l;
+    for (int i = 0; i < g_mp.nseen; i++){
+        const MpLobby *l = &g_mp.seen[i];
+        if (!l->id) continue;
+        if (l->host == id) return l;
+        for (int k = 0; k < l->n && k < RC_LOBBY_MAX; k++) if (l->ids[k] == id) return l;
+    }
+    return 0;
+}
+static void phone_kind(const MpLobby *l, char *o, size_t n){
+    snprintf(o, n, "%s", race_kind(l->race));
+    if (o[0] >= 'a' && o[0] <= 'z') o[0] = (char)(o[0] - 32);
+}
+static void phone_join(PhoneRow *r, const MpLobby *l){
+    if (!l || l == &g_mp.l || !ok(l->race, 0xc)) return;
+    r->host = l->host; r->lobby = l->id; r->race = MR32(l->race + 8u);
+}
+int roam_game_phone_rows(int page, PhoneRow *rows, int max){
+    if (!O.on || max <= 0) return 0;
+    int n = 0;
+    if (page == PHONE_FRIENDS || page == PHONE_NEARBY){
+        int order[PV_MAX], m = 0;
+        for (int i = 0; i < g_npv; i++) if (page == PHONE_NEARBY || g_pv[i].crew) order[m++] = i;
+        for (int a = 1; a < m; a++)                                      /* (nearest first) */
+            for (int b = a; b > 0 && g_pv[order[b]].dist < g_pv[order[b - 1]].dist; b--){ int t = order[b]; order[b] = order[b - 1]; order[b - 1] = t; }
+        for (int j = 0; j < m && n < max; j++){
+            const PeerView *v = &g_pv[order[j]];
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            const MpLobby *l = phone_lobby_of(v->id);
+            char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
+            if (l) snprintf(r->text, sizeof r->text, "%s  -  %s lobby, %d/%d", v->name, k, l->n, l->max);
+            else if (v->roams && v->dist > 0.f) snprintf(r->text, sizeof r->text, "%s  -  %s, %.0f m", v->name, v->paused ? "paused" : "free roam", (double)v->dist);
+            else snprintf(r->text, sizeof r->text, "%s  -  %s", v->name, v->roams ? "free roam" : "in the menus");
+            r->tint = l ? PHONE_TINT_AMBER : v->roams ? PHONE_TINT_GREEN : PHONE_TINT_BLUE;
+            r->open = !v->roams;
+            phone_join(r, l);
+        }
+    } else if (page == PHONE_RACES){
+        if (g_mp.st != MP_IDLE && g_mp.l.id && n < max){
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            char k[24]; phone_kind(&g_mp.l, k, sizeof k);
+            snprintf(r->text, sizeof r->text, "%s  -  %s, %d/%d (you're in it)", k,
+                     g_mp.l.host == g_s.conf.self_id ? "your lobby" : mp_name(g_mp.l.host), g_mp.l.n, g_mp.l.max);
+            r->tint = PHONE_TINT_AMBER;
+        }
+        for (int i = 0; i < g_mp.nseen && n < max; i++){
+            const MpLobby *l = &g_mp.seen[i];
+            if (!l->id || (g_mp.st != MP_IDLE && l->id == g_mp.l.id)) continue;
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            char k[24]; phone_kind(l, k, sizeof k);
+            snprintf(r->text, sizeof r->text, "%s  -  %s's, %d/%d, %.0f m", k, mp_name(l->host), l->n, l->max, (double)mp_dist(l->x, l->y));
+            r->tint = l->n >= l->max ? PHONE_TINT_BLUE : PHONE_TINT_MINT;
+            if (l->n < l->max) phone_join(r, l);
+        }
+    }
+    return n;
+}
+#endif
+#if MPRACES
+/* phone_vita.c: free roam with others is on (the phone's pages of ours are added) */
+int roam_game_phone_on(void){ return O.on; }
+#endif

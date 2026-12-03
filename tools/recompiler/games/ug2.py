@@ -114,6 +114,9 @@ NATIVE_OVERRIDES = [
     # ... and the hood off (stance_vita.c, src/ug2/showoff_hooks.cpp): the hood's state and how far it is open, while a
     # car with its hood off is drawn
     0x433cd0, 0x434610,
+    # The phone's pages of ours (src/ug2/phone_hooks.cpp, phone_vita.c) in the Cingular SMS screen: its constructor,
+    # its message list's rebuild and its NotificationMessage
+    0x4e1bf0, 0x4cc900, 0x4ccc10,
     # Controls in registry.txt (src/ug2/controlslink.cpp): the profile's control load and save
     0x5b9570, 0x5b9420,
     # Customize's bind wait takes the PC pad capture's button, axis and hat (src/ug2/native/sub_5b8460.cpp, sub_5b8250.cpp,
