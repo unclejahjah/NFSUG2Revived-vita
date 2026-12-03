@@ -403,8 +403,16 @@ enum Primitive : uint8_t
 {
     PrimitiveTriangles,
     PrimitiveStrip,
-    PrimitiveFan
+    PrimitiveFan,
+    PrimitiveLines              // line list
 };
+
+// Primitives drawn from count indices.
+inline uint32_t primitiveCount(uint8_t primitive, uint32_t count)
+{
+    return primitive == PrimitiveTriangles ? count / 3 : primitive == PrimitiveLines ? count / 2
+         : count > 2 ? count - 2 : 0;
+}
 
 // Direct3D values: blend factors D3DBLEND (1..13; the layer resolves 14 and 15), compare D3DCMP (1..8), cull
 // D3DCULL (1 none, 2 cw, 3 ccw), colour mask D3DCOLORWRITEENABLE bits (1 r, 2 g, 4 b, 8 a).
@@ -531,6 +539,9 @@ bool particleTagNeeded();
 
 // Particle draws: crop and smoke_* diagnostics; render thread.
 void smoke(Frame& frame);
+
+// Light trails (optimised_light_trails); render thread, after optimizeFrame.
+void trails(Frame& frame);
 
 // Smallest alpha a sampler reads from a texture (all levels): 0 when unknown or while writes are queued.
 uint8_t minAlpha(const TextureStorage& texture);

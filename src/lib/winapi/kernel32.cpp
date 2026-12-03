@@ -646,7 +646,7 @@ DWORD GetFileAttributesA(WinApplication* app, x86::CPU& cpu,
                          LPCSTR lpFileName)
 {
     struct stat status;
-    const std::string host = lpFileName ? File::hostPath(lpFileName) : std::string();
+    const std::string host = lpFileName ? File::hostPath(lpFileName, true) : std::string();
     if (stat(host.c_str(), &status) != 0)
     {
         setLastError(app, cpu, errorOf(errno, host));

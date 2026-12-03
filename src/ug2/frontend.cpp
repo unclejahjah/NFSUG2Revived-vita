@@ -1,6 +1,7 @@
 // Front-end state log (game state, boot flow, FEng commands per frame) and scripted pad input (boot_script, host runs).
 
 #include "frontend.h"
+#include "padrecord.h"
 
 #include <unordered_set>
 #include <lib/controls.h>
@@ -16,6 +17,13 @@
 #include <platform/sync.h>
 #include <platform/time.h>
 #include <recomp.h>
+#ifdef DEV_TOOLS
+#include "../dev/screenshot.h"
+#include "game_folder.h"
+#if defined(__vita__)
+#include <psp2/display.h>
+#endif
+#endif
 
 #include <atomic>
 #include <cstdio>
@@ -96,6 +104,7 @@ struct Step
     int touch[2] = { -1, -1 };
     int touchTo[2] = { -1, -1 };
     int stick[2] = { 0, 0 };
+    bool shot = false;       // DEV_TOOLS: save the shown frame as shot_sN.bmp instead of pressing
 };
 
 std::vector<Step> s_steps;
@@ -370,8 +379,9 @@ void parseSteps(const std::string& text)
         else
             step.screen = condition;
         Press press = {};
+        step.shot = token == "shot";
         bool valid = !token.empty();
-        for (size_t b = 0; valid && b <= token.size();)
+        for (size_t b = 0; valid && !step.shot && b <= token.size();)
         {
             size_t p = token.find('+', b);
             if (p == std::string::npos)
@@ -393,6 +403,31 @@ void parseSteps(const std::string& text)
         step.stick[1] = press.stick[1];
         s_steps.push_back(step);
     }
+}
+
+// boot_steps text, or with "file:<path>" that file's text (recordings outgrow a cfg line).
+std::string stepsText(const std::string& value)
+{
+    if (value.compare(0, 5, "file:") != 0)
+        return value;
+    std::string text;
+    if (FILE* f = fopen(value.c_str() + 5, "rb"))
+    {
+        char buffer[4096];
+        for (size_t n; (n = fread(buffer, 1, sizeof(buffer), f)) > 0;)
+            text.append(buffer, n);
+        fclose(f);
+    }
+    else
+    {
+        pf::logError("frontend: boot_steps file %s cannot be opened", value.c_str() + 5);
+    }
+    for (char& c : text)
+    {
+        if (c == '\n' || c == '\r')
+            c = ',';
+    }
+    return text;
 }
 
 // Debug aid: strings of fe_scan_file found twice or more in guest memory (copies in screen objects), logged.
@@ -670,6 +705,24 @@ void logGraphics(reg32 frame)
     pf::logInfo("fe: graphics in the race at frame %u:%s", unsigned(frame), line.c_str());
 }
 
+// boot_steps "shot": writes the shown frame as shot_sN.bmp.
+void shotStep(unsigned index)
+{
+#if defined(DEV_TOOLS) && defined(__vita__)
+    SceDisplayFrameBuf shown;
+    shown.size = sizeof(shown);
+    char path[96];
+    snprintf(path, sizeof(path), "%s/shot_s%u.bmp", gameFolder().c_str(), index);
+    bool written = false;
+    if (sceDisplayGetFrameBuf(&shown, SCE_DISPLAY_SETBUF_NEXTFRAME) >= 0 && shown.base)
+        screenshot::write(path, static_cast<const uint32_t*>(shown.base), shown.width, shown.height, shown.pitch,
+                          &written);
+    pf::logInfo("fe: step %u shot %s", index, written ? path : "not written");
+#else
+    pf::logInfo("fe: step %u shot skipped (Vita DEV_TOOLS builds only)", index);
+#endif
+}
+
 // Advances boot_steps by one frame; returns the pad inputs to hold.
 uint32_t stepInputs(reg32 frame, reg32 state, const std::string& boot, const std::string& cur, int* touch, float* stick)
 {
@@ -700,6 +753,13 @@ uint32_t stepInputs(reg32 frame, reg32 state, const std::string& boot, const std
         s_stepFrame = frame;
         pf::logInfo("fe: step %u press at frame %u, game state %u, screens %s / %s", unsigned(s_step), unsigned(frame),
                     unsigned(state), boot.c_str(), cur.c_str());
+        if (step.shot)
+        {
+            shotStep(unsigned(s_step));
+            s_stepPhase = 0;
+            ++s_step;
+            return 0;
+        }
     }
     if (s_stepPhase == 2)
     {
@@ -885,6 +945,7 @@ void frameHook(win32::WinApplication* app, x86::CPU& cpu)
     const uint64_t elapsed = now - s_startUs;
     const reg32 gameState = rc::ld32(GameState);
     const std::string boot = bootFlowScreen(), cur = currentScreen();
+    padrecord::menuFrame(s_frame, boot, cur);
     if (!s_script.empty() || !s_steps.empty())
     {
         controls::PadSample pad = {};
@@ -1002,7 +1063,7 @@ void configure(win32::WinApplication& app)
     NFSU_DEV_SET(s_logState, NFSU_DEV_BOOL("fe_log", true));
 #ifdef DEV_SETTINGS
     const std::string script = NFSU_DEV_STRING("boot_script", "");
-    parseSteps(NFSU_DEV_STRING("boot_steps", ""));
+    parseSteps(stepsText(NFSU_DEV_STRING("boot_steps", "")));
     if (!script.empty() || !s_steps.empty())
     {
         parseScript(script);

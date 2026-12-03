@@ -99,6 +99,8 @@ bool unbindEntry(Binds* binds, Entry entry);
 bool isStick(Control control);
 // One control per action: stick pairs win, then lowest button.
 void onePerAction(Binds* binds);
+// Pre-0.9.0 import: right stick becomes free look, losses fall back.
+void rightStickToFreeLook(Binds* binds);
 
 // Customize's Hold/Press switch: every entry but steering, Accelerate, Brake and free look (Jah 2026-12-01)
 inline bool entryHoldable(Entry e)

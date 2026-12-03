@@ -89,7 +89,7 @@ is in `src/ug2/fonts/OFL.txt`.
 
 The start-up screen's Mods tab quotes each feature's description from its mod's readme, credited to the mod's authors:
 Extra Options' from the NFSU2 Extra Options readme, by the ExOpts Team, and the Visual Reputation Remover's from its
-readme, by thelink2012.
+readme, by thelink2012. Development builds also quote 'Bayview's Best' Car Pack's, by moses.
 
 ## mINI
 
@@ -115,15 +115,23 @@ contributors, MIT License). `src/launcher/cacert.pem` is the Mozilla CA bundle a
 5 November 2026 (Mozilla Public License 2.0). The licence texts are in `src/launcher/LICENSES.txt`, which the VPK
 carries as `launcher/LICENSES.txt`.
 
-The files are fetched from their hosts when the player asks; none are in the repository or the VPK, and the download
-pop-ups credit each host:
+The files are fetched from their hosts when the player asks, or read from a zip the player put in `mods/downloads/`;
+none are in the repository or the VPK, and the download pop-ups credit each host:
 
 - EU Car Content: the Peugeot 106 and Vauxhall Corsa car files of the European PC release (Electronic Arts), from the
   "Regional US and EU Cars REUP" upload on nfsmods.xyz, through its MediaFire link
-  (`Regional_US_and_EU_Cars.zip`). Only the two EU cars are installed; its US cars (Civic, RSX) are the US game's own
+  (`Regional US and EU Cars.zip`). Only the two EU cars are installed; its US cars (Civic, RSX) are the US game's own
   and are never written. The pop-up says "Files from MediaFire, via nfsmods.xyz".
 - Development builds only: 'Bayview's Best' Car Pack 2.0.1 by moses ([nfsmods.xyz/mod/5196](https://nfsmods.xyz/mod/5196)),
   from its MediaFire link. The pop-up names moses and "MediaFire, via nfsmods.xyz".
+
+## Nikki and Endscript (Binary 2.8.3)
+
+`src/mods/bayview/binary/` is a C++ port of the parts of [Nikki](https://github.com/MaxHwoy/Nikki) and
+[Endscript](https://github.com/SpeedReflect/Endscript) by MaxHwoy (MIT License, at the commits Binary 2.8.3 builds
+with) that load and save Need for Speed Underground 2 files and run a Binary endscript, so the launcher writes the
+bytes Binary 2.8.3 writes. The notice is in `src/launcher/LICENSES.txt`, shipped as `launcher/LICENSES.txt`. Binary
+itself (GPLv3) is not used.
 
 ## NFSU2 Extra Options
 
@@ -137,6 +145,18 @@ descriptions are quoted from the mod.
 
 The always-on fixes in `PATCHES` (`tools/recompiler/games/ug2.py`) follow the behaviour of Extra Options 5.1.0.1340's
 DamageFix and MegalowPartsFix, by the ExOpts Team; the patches are the port's own.
+
+## NFSU2 Unlimiter
+
+The always-on car capacity fixes and per-car render settings, the tire mask and LOD A brake changes of its settings
+file, and that file's Extra Customization, Disappearing Wheels Fix, Cabin Neon Fix and FNG Fix, which only a mod
+package or a hand-placed file sets and the Mods tab does not show (`src/ug2/unlimiter.cpp`, `src/ug2/native/unlimiter.cpp`,
+`src/ug2/native/unlimiter_custom.cpp`, the `src/ug2/native/sub_<hex>.cpp` files they name, `src/ug2/mods_runtime.cpp`,
+and `PATCHES`, `MOD_SWITCHES` and `NATIVE_OVERRIDES` in `tools/recompiler/games/ug2.py`) follow the behaviour of
+[NFSU2 Unlimiter](https://github.com/nlgxzef/NFSU2Unlimiter) 3.1.1.1337 by nlgxzef, whose repository states no licence.
+They are reimplemented from its behaviour and contain none of its code; the 170 values of its car slot to unlockable
+table (`unlimiter::Unlockables`) are its data. The files it reads (`scripts/NFSU2UnlimiterSettings.ini`,
+`scripts/UnlimiterData/<car>.ini`, `_General.ini`, `_RimBrands.ini`, `_FNGFixes.ini`) keep its layout.
 
 ## NFSU/NFSU2 Visual Reputation Remover
 

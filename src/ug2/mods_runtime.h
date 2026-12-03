@@ -4,14 +4,14 @@
 // The PC mod features built into the game, each switched by a key in its mod's own settings file (shared with the
 // PC game). The game reads the files at start-up (readModSettings); a missing file means off.
 
-#include "mods_require.h"
+#include "../mods/setting.h"
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace ug2 { namespace modrt {
 
-// The features are the shared mod settings (mods_require.h).
+// The features are the shared mod settings (src/mods/setting.h).
 typedef modreq::SettingId Feature;
 using namespace modreq;
 const int FeatureCount = modreq::SettingCount;
@@ -32,6 +32,8 @@ bool runs(Feature feature, const std::string& gameFolder);
 bool active(Feature feature);
 // As read at start-up: the settings file is there and readable, so the mod's unconditional changes apply.
 bool installed();
+// As read at start-up: this settings file is there and readable.
+bool installed(const char* iniPath);
 // As read at start-up: the file has the key (else the key leaves the game vanilla), and its value.
 bool present(Feature feature);
 double value(Feature feature);
@@ -41,6 +43,8 @@ const uint32_t RegionListIds[4] = { 0x7f7c48, 0x7f7c4c, 0x7f7c50, 0x7f7c54 };
 // ExtraOptions 5.1.0.1340 [Gameplay] UnlockRegionalCars: AI car list entries 26, 27 <- CORSA, PEUGOT106.
 const uint32_t AiListExtra = 0x7f6dbe;
 const uint8_t AiListCars[2] = { 0x07, 0x06 };
+// ExtraOptions 5.1.0.1340 [Gameplay] UnlockRegionalCars: PickRandomCarsOfSomeSort's list length immediate (Unlimiter's switch).
+const uint32_t AiListLength = 0x4feb9d;
 
 // ExtraOptions 5.1.0.1340 [LapControllers] Minimum, Maximum: the immediates the generated code reads (MOD_SWITCHES).
 const uint32_t LapMinimumBytes[5] = { 0x4b3d82, 0x4b3d9b, 0x4b3e7a, 0x4b3ee4, 0x4b3e9e };
@@ -70,6 +74,13 @@ extern int32_t exoStartingCashValue;
 // NFSU/NFSU2 Visual Reputation Remover 1.1 [NFSU2] RemoveVisualRep: on, and the executable's guard bytes match; read by
 // the call switch at 0x557EEB and the native 0x5234C0.
 extern bool visualRepRemoved;
+// NFSU2 Unlimiter 3.1.1.1337 [Fixes] FNGFix, [Misc] ExpandMemoryPools (always false), [Fixes] CabinNeonFix,
+// DisappearingWheelsFix: flags.
+extern bool unlFngFix, unlExpandPools, unlCabinNeon, unlWheelsFix;
+// NFSU2 Unlimiter 3.1.1.1337 [Main] EnableExtraCustomization, decided once in applyPatches.
+extern bool unlExtraCustomization;
+// NFSU2 Unlimiter 3.1.1.1337 [Init] Disable Tire Mask Rendering, Render LOD A brakes in game world: its file there.
+extern bool unlNoTireMask, unlLodABrakes;
 // Writes the active features' patches into guest memory, before the game code runs. The count of changes made.
 int applyPatches(uint8_t* guestBase);
 

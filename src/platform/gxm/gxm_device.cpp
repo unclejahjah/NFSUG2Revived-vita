@@ -651,6 +651,7 @@ void Device::Impl::run()
         if (frame)
         {
             render::optimizeFrame(*frame);
+            render::trails(*frame);
             render::smoke(*frame);
         }
         if (limited && frame)
@@ -663,7 +664,7 @@ void Device::Impl::run()
             for (uint32_t i = 0; i < frame->drawCount; ++i)
             {
                 const render::DrawCall& d = frame->draws[i];
-                triangles += d.state.primitive == render::PrimitiveTriangles ? d.count / 3 : d.count > 2 ? d.count - 2 : 0;
+                triangles += render::primitiveCount(d.state.primitive, d.count);
             }
         }
         planCheck.pending = check;

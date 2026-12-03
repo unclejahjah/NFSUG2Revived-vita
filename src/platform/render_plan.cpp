@@ -199,7 +199,8 @@ bool wholeTarget(const Frame& f, const Scene& s, const DrawCall& d)
 {
     const DrawState& st = d.state;
     if (st.blendEnable || st.alphaTest || st.depthEnable || d.count != 4 || d.indices || !d.vertices
-        || st.primitive == PrimitiveTriangles || (s.target.color && s.target.color->desc.cube))
+        || st.primitive == PrimitiveTriangles || st.primitive == PrimitiveLines
+        || (s.target.color && s.target.color->desc.cube))
         return false;
     // The GPU snaps positions to 1/16 pixel: an edge within 1/64 of a pixel centre covers it.
     const float slack = 1.0f / 64.0f;

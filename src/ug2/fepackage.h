@@ -17,6 +17,8 @@ const uint32_t FlagHidden = 0x1, FlagButton = 0x10000000;
 uint32_t nameHash(const std::string& name);
 // Unpacks a JDLZ or RAWW block; false otherwise.
 bool unpack(const uint8_t* data, size_t size, std::vector<uint8_t>* out);
+// Archive chunks: JDLZ, RAWW or unpacked (as Binary saves).
+bool archiveChunks(const uint8_t* data, size_t size, std::vector<uint8_t>* out);
 // FRONTB chunk 0x30210: name hash, then a RAWW block.
 std::vector<uint8_t> packageChunk(const std::string& name, const std::vector<uint8_t>& package);
 

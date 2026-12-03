@@ -1,13 +1,16 @@
 // The mod features built into the game: their settings read through mINI at start-up, the file guard and patches.
 
 #include "mods_runtime.h"
+#include "overlay.h"
 #include "mods_hook.h"
-#include "exopts.h"
-#include "novisrep.h"
+#include "../mods/extra_options/extra_options.h"
+#include "../mods/no_visual_rep/no_visual_rep.h"
+#include "unlimiter.h"
 #define MINI_CASE_SENSITIVE
 #include "mini/ini.h"
 #include <platform/log.h>
 #include <platform/textfile.h>
+#include <cctype>
 #include <cstring>
 #include <set>
 
@@ -18,6 +21,7 @@ namespace
 
 bool s_read = false;
 bool s_installed = false;
+std::set<std::string> s_installedFiles;
 bool s_active[FeatureCount] = {};
 bool s_present[FeatureCount] = {};
 double s_value[FeatureCount] = {};
@@ -42,7 +46,7 @@ void putFloat(uint8_t* guestBase, uint32_t address, float value)
 State state(Feature feature, const std::string& gameFolder)
 {
     const modreq::Setting& f = modreq::setting(feature);
-    const std::string file = gameFolder + "/" + f.iniPath;
+    const std::string file = overlay::path(gameFolder, f.iniPath);
     State s;
     std::string text;
     const pf::TextFile kind = pf::readTextFile(file.c_str(), &text);
@@ -79,6 +83,11 @@ bool installed()
     return s_read && s_installed;
 }
 
+bool installed(const char* iniPath)
+{
+    return s_read && s_installedFiles.count(iniPath) != 0;
+}
+
 bool present(Feature feature)
 {
     return installed() && s_present[feature];
@@ -97,6 +106,10 @@ bool exoLapLimits = false, exoDriftAxB = false, exoDriftPlus = false, exoDriftNi
      exoRaceBarriers = false, exoDriftFactor = false;
 int32_t exoStartingCashValue = 0;
 bool visualRepRemoved = false;
+bool unlFngFix = false, unlExpandPools = false, unlCabinNeon = false, unlWheelsFix = false;
+bool unlExtraCustomization = false;
+bool unlNoTireMask = false, unlLodABrakes = false;
+
 
 int applyPatches(uint8_t* guestBase)
 {
@@ -109,6 +122,11 @@ int applyPatches(uint8_t* guestBase)
         *flag = false;
     exoStartingCashValue = 0;
     visualRepRemoved = false;
+    unlFngFix = false;
+    unlExpandPools = false;
+    unlCabinNeon = false;
+    unlWheelsFix = false;
+    unlExtraCustomization = false;
     int count = 0;
     if (active(VisualRepRemover))
     {
@@ -135,12 +153,48 @@ int applyPatches(uint8_t* guestBase)
         guestBase[AiListExtra] = AiListCars[0];
         guestBase[AiListExtra + 1] = AiListCars[1];
         // ExtraOptions 5.1.0.1340 [Gameplay] UnlockRegionalCars: PickRandomCarsOfSomeSort list length 0x1A -> 0x1C
+        guestBase[AiListLength] = 0x1c;
         euCarsAiList = true;
         pf::logInfo("mods: %s %s [%s] %s: region lists 0x%x-0x%x, AI car list 0x%x-0x%x, AI list length 28",
                     exopts::Name, exopts::Version, exopts::RegionSection, exopts::RegionKey, RegionListIds[0],
                     RegionListIds[3] + 3, AiListExtra, AiListExtra + 1);
-        count += 6;
+        count += 7;
     }
+    // NFSU2 Unlimiter 3.1.1.1337 [Fixes] DisappearingWheelsFix: CarPartCuller::CullParts 0x60C5A9 0 -> 1
+    unlWheelsFix = active(UnlimiterDisappearingWheelsFix);
+    // NFSU2 Unlimiter 3.1.1.1337 [Fixes] CabinNeonFix: the caves at 0x6227C8 and 0x622BD9
+    unlCabinNeon = active(UnlimiterCabinNeonFix);
+    // NFSU2 Unlimiter 3.1.1.1337 [Main] EnableExtraCustomization: its natives and switches
+    unlExtraCustomization = active(UnlimiterExtraCustomization);
+    if (unlExtraCustomization)
+    {
+        // NFSU2 Unlimiter 3.1.1.1337 [Main] EnableExtraCustomization: (null) and (badptr) cleaned out
+        guestBase[0x786d58] = 0;
+        guestBase[0x786d4c] = 0;
+        // NFSU2 Unlimiter 3.1.1.1337 [Main] EnableExtraCustomization: PAINT_AUDIO's brand case 0x50F625 <- 1
+        guestBase[0x50f625] = 1;
+        // NFSU2 Unlimiter 3.1.1.1337 [Main] EnableExtraCustomization: arrows for PAINT_ENGINE, PAINT_EXHAUST, PAINT_AUDIO
+        guestBase[0x55ce85] = 0;
+        guestBase[0x55ce88] = 0;
+        guestBase[0x55ce89] = 0;
+        count += 6;
+        pf::logInfo("mods: %s %s [%s] %s on", unlimiter::Name, unlimiter::Version, unlimiter::MainSection,
+                    unlimiter::ExtraCustomizationKey);
+    }
+    // NFSU2 Unlimiter 3.1.1.1337 [Init] Disable Tire Mask Rendering: whenever its settings file is there
+    unlNoTireMask = installed(unlimiter::IniPath);
+    // NFSU2 Unlimiter 3.1.1.1337 [Init] Render LOD A brakes in game world: whenever its settings file is there
+    unlLodABrakes = installed(unlimiter::IniPath);
+    if (unlNoTireMask)
+    {
+        count += 2;
+        pf::logInfo("mods: %s %s: tire mask off (0x62DEB9), LOD A brakes in the game world (0x62E01D)", unlimiter::Name,
+                    unlimiter::Version);
+    }
+    // NFSU2 Unlimiter 3.1.1.1337 [Fixes] FNGFix: FEPackageReader::Load's call of FEPackage::Startup at 0x5557D4
+    unlFngFix = active(UnlimiterFngFix);
+    // NFSU2 Unlimiter 3.1.1.1337 [Misc] ExpandMemoryPools: not available on the Vita (user decision, 29 Nov 2026);
+    // unlimiter::Pools and the unlExpandPools switches stay, unreachable
     if (!installed())
         return count;
     // ExtraOptions 5.1.0.1340 every key: deviation (user decision): a missing key turns all its changes off
@@ -237,6 +291,7 @@ std::vector<std::string> readModSettings(const std::string& gameFolder)
     std::vector<std::string> unreadable;
     std::set<std::string> reported;
     modrt::s_installed = false;
+    modrt::s_installedFiles.clear();
     for (int i = 0; i < modrt::FeatureCount; ++i)
     {
         const modreq::Setting& f = modreq::setting(modreq::SettingId(i));
@@ -245,7 +300,9 @@ std::vector<std::string> readModSettings(const std::string& gameFolder)
         modrt::s_value[i] = s.value;
         modrt::s_present[i] = s.keyFound;
         modrt::s_installed |= s.iniFound && !s.unreadable;
-        const std::string file = gameFolder + "/" + f.iniPath;
+        if (s.iniFound && !s.unreadable)
+            modrt::s_installedFiles.insert(f.iniPath);
+        const std::string file = overlay::path(gameFolder, f.iniPath);
         if (s.unreadable)
         {
             pf::logError("mods: %s %s off: %s is unreadable", f.mod, f.name, file.c_str());
@@ -261,6 +318,19 @@ std::vector<std::string> readModSettings(const std::string& gameFolder)
             pf::logInfo("mods: %s %s %s", f.mod, f.name, modrt::s_active[i] ? "on" : "off");
         else
             pf::logInfo("mods: %s %s %g", f.mod, f.name, s.value);
+    }
+    mINI::INIStructure unlimiterIni;
+    if (mINI::INIFile(overlay::path(gameFolder, unlimiter::IniPath)).read(unlimiterIni) &&
+        unlimiterIni.has(unlimiter::MiscSection) &&
+        unlimiterIni.get(unlimiter::MiscSection).has(unlimiter::ExpandMemoryPoolsKey))
+    {
+        std::string value = unlimiterIni.get(unlimiter::MiscSection).get(unlimiter::ExpandMemoryPoolsKey);
+        value = value.substr(0, value.find("//"));
+        while (!value.empty() && isspace(static_cast<unsigned char>(value.back())))
+            value.pop_back();
+        pf::logInfo("mods: %s %s [%s] %s = %s ignored: not available on the Vita (%s)", unlimiter::Name,
+                    unlimiter::Version, unlimiter::MiscSection, unlimiter::ExpandMemoryPoolsKey, value.c_str(),
+                    unlimiter::ExpandMemoryPoolsWhy);
     }
     modrt::s_read = true;
     return unreadable;

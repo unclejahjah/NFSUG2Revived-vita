@@ -3,6 +3,7 @@
 
 #include <lib/winapp.h>
 #include <winapi/types.h>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -92,6 +93,8 @@ public:
     static bool setCurrentDirectory(const char* path);
     static void setDataDirectory(const char* path);
     static void setCdDirectory(const char* path);
+    // Reads of these files (lower-case relative: host path) open there.
+    static void setOverlay(const std::map<std::string, std::string>& files);
     static x86::reg32 remove(const char* filename);
     // Closes the read-only files kept open after their close.
     static void dropParked();
@@ -100,8 +103,8 @@ public:
     static void prewarm(const char* guestPath);
     // Size and free space of the volume holding the data folder, in bytes. False if unknown.
     static bool diskSpace(x86::reg64* total, x86::reg64* free);
-    // Host path of a guest path, without a trailing separator.
-    static std::string hostPath(const char* path);
+    // Guest path's host path, no trailing separator; optionally the overlay's.
+    static std::string hostPath(const char* path, bool overlay = false);
     // False for a host path in the read-only CD folder (host build).
     static bool writable(const std::string& hostPath);
     // Logs one save-folder operation when save_log is on; a null path is always logged.

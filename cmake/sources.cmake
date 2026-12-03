@@ -5,6 +5,7 @@ set(NFSU_RENDER_SOURCES
   src/platform/render.cpp
   src/platform/render_plan.cpp
   src/platform/smoke.cpp
+  src/platform/trails.cpp
   src/platform/texture.cpp
 )
 # Direct3D 9 and D3DX layer.
@@ -111,6 +112,21 @@ set(NFSU_WINAPI_SOURCES
 file(GLOB NFSU_GAME_PORT_SOURCES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR}
      ${CMAKE_SOURCE_DIR}/src/ug2/*.cpp ${CMAKE_SOURCE_DIR}/src/ug2/native/*.cpp)
 list(REMOVE_ITEM NFSU_GAME_PORT_SOURCES src/ug2/main.cpp)
+# PC mods (src/mods, a folder each): setting.cpp and <mod>_settings.cpp are the game's too, the rest the launcher's;
+# <mod>_install.cpp and the folders below a mod's come with the mod downloads.
+file(GLOB NFSU_MOD_SETTING_SOURCES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR}
+     ${CMAKE_SOURCE_DIR}/src/mods/setting.cpp ${CMAKE_SOURCE_DIR}/src/mods/*/*_settings.cpp)
+list(APPEND NFSU_GAME_PORT_SOURCES ${NFSU_MOD_SETTING_SOURCES})
+file(GLOB NFSU_MOD_SOURCES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR}
+     ${CMAKE_SOURCE_DIR}/src/mods/*.cpp ${CMAKE_SOURCE_DIR}/src/mods/*/*.cpp)
+file(GLOB NFSU_MOD_INSTALL_SOURCES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR}
+     ${CMAKE_SOURCE_DIR}/src/mods/*/*_install.cpp ${CMAKE_SOURCE_DIR}/src/mods/*/*/*.cpp)
+list(REMOVE_ITEM NFSU_MOD_SOURCES ${NFSU_MOD_INSTALL_SOURCES})
+if(NOT DEV_SETTINGS)
+  # Bayview's Best is in developer builds only.
+  list(FILTER NFSU_MOD_SOURCES EXCLUDE REGEX "^src/mods/bayview/")
+  list(FILTER NFSU_MOD_INSTALL_SOURCES EXCLUDE REGEX "^src/mods/bayview/")
+endif()
 if(DEV_TOOLS)
   file(GLOB NFSU_DEV_SOURCES CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/dev/*.cpp)
   list(APPEND NFSU_GAME_PORT_SOURCES ${NFSU_DEV_SOURCES})

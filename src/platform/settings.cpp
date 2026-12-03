@@ -81,6 +81,8 @@ const Setting s_table[] =
 
     // ---- Performance ----
     BOOL("optimised_particles", Performance, 1, "Cheaper tyre smoke and particles, close to the original picture; off is as the original.", 0),
+    BOOL("optimised_motion_blur", Performance, 1, "Motion blur drawn at half size, close to the original picture; off is as the original.", 0),
+    BOOL("optimised_light_trails", Performance, 1, "Light trails drawn only where there is light, which looks the same; off draws the whole screen.", 0),
     INT("dev_world_lod_pixels", Performance, 64, 0, 100000, 16, "Scenery narrower than this many pixels uses its simpler model. 0 is off; 64 by default.", 0),
     INT("dev_world_lod_min_tris", Performance, 48, 0, 100000, 4, "Models with fewer triangles keep their full detail under dev_world_lod_pixels.", 0),
     INT("dev_world_lod_max_percent", Performance, 75, 0, 100, 5, "Most of a model's triangles its simpler model may keep, in percent.", 0),
@@ -102,6 +104,7 @@ const Setting s_table[] =
     INT("free_look_swing", Controls, 180, 0, 2000, 10, "Free look: degrees a second the camera swings to aims less than 90 from ahead; 0 snaps.", SettingCfgOnly),
     BOOL("free_look_release_swing", Controls, 0, "Free look: letting go swings back to the chase view instead of snapping.", SettingCfgOnly),
     STR("pad_script", Developer, "", "Scripted pad input for tests.", 0),
+    BOOL("pad_record", Developer, 0, "Record the pad: menu presses to record_steps.txt (boot_steps=file:), the drive to record_pad.txt (pad_script).", DT),
     BOOL("boot_race", Developer, 0, "Skip the menus and start a test race.", 0),
     ENUM("boot_mode", Developer, 0, "race|url|drag|drift|freeroam", "Kind of race boot_race starts.", 0),
     INT("boot_track", Developer, 0, 0, 9999, 1, "Track number of the boot race; auto picks one for the mode.", AUTO),
@@ -121,7 +124,7 @@ const Setting s_table[] =
     BOOL("boot_drive", Developer, 1, "Scripted blind driving in the free-roam boot.", DT),
     INT("boot_drive_seed", Developer, 1, 0, 9999, 1, "Seed of the scripted driving.", DT),
     BOOL("boot_manual", Developer, 1, "Manual gearbox in the free-roam and drag boot.", 0),
-    INT("boot_upgrades", Developer, 2, 0, 3, 1, "Upgrade level of the car in the free-roam boot.", 0),
+    INT("boot_upgrades", Developer, 0, 0, 3, 1, "Upgrade level of the car in the free-roam and drag boot; auto is 2 in free roam, 0 in drag.", AUTO),
     STR("boot_script", Developer, "", "Scripted pad input and front-end log for host runs.", 0),
     STR("boot_steps", Developer, "", "Scripted button steps for the front end.", 0),
     STR("boot_quit_after", Developer, "", "Quit after N seconds, stateN+frames or save+frames.", 0),
@@ -207,6 +210,7 @@ const Setting s_table[] =
     BOOL("gxm_program_list", Developer, 1, "Load the list of shader programs to build at start.", 0),
     ENUM("shader_precision", Developer, 1, "full|half", "Colour maths of the fragment programs; half uses the _half programs where compiled.", DS),
     ENUM("particle_precision", Developer, 1, "full|half", "Blended depth-tested world draws (smoke, particles) in half precision; only with shader_precision=full.", DS),
+    BOOL("trails_log", Developer, 0, "Log the area and sprites of the light trails.", DS | DT),
     BOOL("cull_swap", Developer, 0, "Swap the culling direction.", 0),
     STR("debug_instruction", Developer, "", "wait: Customize's instruction line shows the bind wait text.", DS),
     BOOL("debug_frame_dump", Developer, 0, "Dump frames to files.", 0),

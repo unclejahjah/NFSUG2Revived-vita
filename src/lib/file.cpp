@@ -15,6 +15,9 @@
 #include <cstdio>
 #include <atomic>
 #include <cstring>
+#include <map>
+#include <mutex>
+#include <set>
 #include <strings.h>
 #include <vector>
 
@@ -246,8 +249,24 @@ static std::string layeredPath(const std::string& relative, Access access)
 }
 #endif
 
-// Guest path -> host path in the data or CD folder.
-static std::string moveToRoot(const std::string& path, Access access = Access::Read)
+static std::map<std::string, std::string> s_overlay;    // relative path, lower case: host path of a mod's file
+static std::mutex s_overlayLog;
+static std::set<std::string> s_overlayLogged;
+
+// Overlay copy of a read game file, logged at first open.
+static const std::string* overlayFile(const std::string& relative)
+{
+    const auto found = s_overlay.find(relative);
+    if (found == s_overlay.end())
+        return nullptr;
+    std::lock_guard<std::mutex> lock(s_overlayLog);
+    if (s_overlayLogged.insert(relative).second)
+        pf::logInfo("overlay: %s from %s", relative.c_str(), found->second.c_str());
+    return &found->second;
+}
+
+// Guest path to host path; reads may come from the overlay.
+static std::string moveToRoot(const std::string& path, Access access = Access::Read, bool overlay = false)
 {
     std::string device = path;
     for (size_t i = 0; i < device.size(); ++i)
@@ -271,6 +290,11 @@ static std::string moveToRoot(const std::string& path, Access access = Access::R
     {
         const std::string below = relative.size() > 5 ? relative.substr(5) : std::string();
         return saveDirectory() + pf::resolveCase(saveDirectory(), below);
+    }
+    if (overlay && access == Access::Read && !s_overlay.empty() && !isSaveRelative(relative))
+    {
+        if (const std::string* file = overlayFile(relative))
+            return *file;
     }
 #ifndef __vita__
     if (layered())
@@ -623,7 +647,7 @@ static Access accessOf(x86::reg32 mode, x86::reg32 creationFlags)
 
 File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creationFlags)
     :   m_file(-1)
-    ,   m_filename(moveToRoot(path, accessOf(mode, creationFlags)))
+    ,   m_filename(moveToRoot(path, accessOf(mode, creationFlags), true))
 {
     RC_USE(flags);
     initReadFilter();
@@ -1009,6 +1033,11 @@ void File::setCdDirectory(const char* path)
         s_cdDirectory.append("/");
 }
 
+void File::setOverlay(const std::map<std::string, std::string>& files)
+{
+    s_overlay = files;
+}
+
 bool File::diskSpace(x86::reg64* total, x86::reg64* free)
 {
     const bool known = pf::diskSpace(saveDirectory().empty() ? s_dataDirectory : saveDirectory(), total, free);
@@ -1017,9 +1046,9 @@ bool File::diskSpace(x86::reg64* total, x86::reg64* free)
     return known;
 }
 
-std::string File::hostPath(const char* path)
+std::string File::hostPath(const char* path, bool overlay)
 {
-    std::string host = moveToRoot(path);
+    std::string host = moveToRoot(path, Access::Read, overlay);
     while (host.size() > 1 && host.back() == '/')
         host.pop_back();
     return host;

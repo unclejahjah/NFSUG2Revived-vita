@@ -2,6 +2,7 @@
 // log, the pad script, the hidden mouse cursor and free-roam HUD touch requests.
 
 #include "padbind.h"
+#include "padrecord.h"
 #include "carfilter.h"
 #include "decalcolor.h"
 #include "hud_touch.h"
@@ -254,6 +255,7 @@ void program(win32::WinApplication* app, x86::CPU& cpu)
 #endif
     controls::setFreeRoam(freeRoam);
     sendWorldRequests(app, cpu);
+    padrecord::driveFrame(driving && rc::ld32(GameState) == 6);
     if (s_scripted && (s_scriptStep || (driving && rc::ld32(GameState) == 6)))
         win32::Gamepad::setInjectedPad(s_script.sampleAt(s_scriptStep++));
     if (!s_log)
@@ -350,6 +352,7 @@ void configure(win32::WinApplication& app)
     decalcolor::install(app);
     nitrogas::install(app);
     controlsshell::configure(app);
+    padrecord::configure();
     const char* script = NFSU_DEV_STRING("pad_script", "");
     NFSU_DEV_SET(s_scripted, *script && s_script.load(script));
     s_peekMessage = app.replaceMethod(rc::ld32(PeekMessageSlot), peekMessageHook);

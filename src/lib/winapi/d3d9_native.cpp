@@ -3,6 +3,7 @@
 
 #include <winapi/d3d9_native.h>
 #include <winapi/d3d9_internal.h>
+#include <winapi/d3d9_primitives.h>
 #include <platform/log.h>
 #include <platform/perf.h>
 #include <platform/sync.h>
@@ -256,18 +257,6 @@ const MethodPtr s_calloutMethods[] = {
     &calloutAt<14>, &calloutAt<15>,
 };
 static_assert(sizeof(s_calloutMethods) / sizeof(s_calloutMethods[0]) == CalloutCount, "one method per callout");
-
-// Vertices of a draw of count primitives.
-uint32_t primitiveVertices(DWORD type, UINT count)
-{
-    switch (type)
-    {
-    case 4:  return count * 3;
-    case 5:
-    case 6:  return count + 2;
-    default: return 0;
-    }
-}
 
 // ---- Deferral ----
 

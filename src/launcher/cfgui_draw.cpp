@@ -302,10 +302,23 @@ std::vector<std::string> wrap(const Configurator::Painter& p, const std::string&
     size_t pos = 0;
     while (pos < text.size())
     {
-        size_t end = text.find(' ', pos);
+        size_t end = text.find_first_of(" \n", pos);
         if (end == std::string::npos)
             end = text.size();
-        const std::string word = text.substr(pos, end - pos);
+        std::string word = text.substr(pos, end - pos);
+        while (word.size() > 1 && p.textWidth(word, size) > width)
+        {
+            size_t fits = word.size() - 1;
+            while (fits > 1 && p.textWidth(word.substr(0, fits), size) > width)
+                --fits;
+            const size_t slash = word.rfind('/', fits - 1);
+            fits = slash != std::string::npos ? slash + 1 : fits;
+            if (!current.empty())
+                lines.push_back(current);
+            current.clear();
+            lines.push_back(word.substr(0, fits));
+            word = word.substr(fits);
+        }
         const std::string tried = current.empty() ? word : current + " " + word;
         if (!current.empty() && p.textWidth(tried, size) > width)
         {
@@ -314,6 +327,11 @@ std::vector<std::string> wrap(const Configurator::Painter& p, const std::string&
         }
         else
             current = tried;
+        if (end < text.size() && text[end] == '\n')
+        {
+            lines.push_back(current);
+            current.clear();
+        }
         pos = end + 1;
     }
     if (!current.empty())
@@ -382,7 +400,7 @@ void Configurator::draw(Canvas& canvas, const Font& font) const
     case Screen::ConfirmDownload:
     case Screen::DownloadError:
         drawManager(p);
-        drawPopupFrame(p, wrap(p, popupText(), PopupText, FontNormal), m_screen == Screen::ConfirmDownload);
+        drawPopupFrame(p, popupLines(font), m_screen == Screen::ConfirmDownload);
         break;
     case Screen::Downloading:
         drawManager(p);
@@ -391,7 +409,7 @@ void Configurator::draw(Canvas& canvas, const Font& font) const
     case Screen::ConfirmStop:
         drawManager(p);
         drawProgress(p);
-        drawPopupFrame(p, wrap(p, popupText(), PopupText, FontNormal), true);
+        drawPopupFrame(p, popupLines(font), true);
         break;
     }
 }
@@ -679,7 +697,8 @@ void Configurator::drawModRows(Painter& p) const
             const int labelWidth = p.textWidth(mod.view.name, FontSmall);
             p.text(Centre - 18 - labelWidth, ty + 3, mod.view.name, DarkGrey, FontSmall);
             const int w = p.text(Centre + 14, ty + 3, clip(mod.view.value, 20), DarkGrey, FontSmall);
-            p.text(Centre + 30 + w, ty + 3, "(unsupported)", DarkGrey, FontSmall);
+            p.text(Centre + 30 + w, ty + 3, mod.view.unsupportedLabel.empty() ? "(unsupported)" : mod.view.unsupportedLabel,
+                   DarkGrey, FontSmall);
             continue;
         }
         const bool selected = i == sel;
@@ -700,11 +719,9 @@ void Configurator::drawModRows(Painter& p) const
         x += p.text(x, ty, clip(shownModValue(view, mod.current), 24), selected ? White : Green, FontNormal);
         p.arrow(x + 8, cy, true, !stepped || !chosen || n < view.max ? on : off);
         x += 14;
-        if (mod.current == view.vanilla)
-            p.text(x + 16, ty + 3, "(vanilla)", selected ? OnBar : DarkGrey, FontSmall);
-        else if (view.kind != ModKind::Bool)
-            p.text(x + 16, ty + 3, "vanilla " + clip(shownModValue(view, view.vanilla), 24),
-                   selected ? OnBar : DarkGrey, FontSmall);
+        const std::string note = vanillaNote(view, mod.current);
+        if (!note.empty())
+            p.text(x + 16, ty + 3, clip(note, 32), selected ? OnBar : DarkGrey, FontSmall);
     }
     p.rect(0, panelTop - 4, Width, 1, Rule);
     const std::vector<PanelLine> lines = onButtons() || !count ? panel(nullptr, onButtons()) : panel(&m_mods[modAt(sel)], false);
@@ -721,14 +738,21 @@ void Configurator::drawModRows(Painter& p) const
     }
 }
 
+std::vector<std::string> Configurator::popupLines(const Font& font) const
+{
+    Canvas none = {};
+    const Painter p{ none, font };
+    return wrap(p, popupText(), PopupText, FontNormal);
+}
+
 void Configurator::drawPopupFrame(Painter& p, const std::vector<std::string>& lines, bool choices) const
 {
     p.darken();
-    const int x = (Width - PopupWidth) / 2, y = (Height - PopupHeight) / 2;
-    p.roundRect(x, y, PopupWidth, PopupHeight, 16, Panel);
-    const int shown = std::min<int>(3, int(lines.size()));
+    const int shown = std::min<int>(MaxPopupLines, int(lines.size())), extra = std::max(0, shown - 3) * 28;
+    const int x = (Width - PopupWidth) / 2, y = (Height - PopupHeight) / 2 - extra;
+    p.roundRect(x, y, PopupWidth, PopupHeight + extra, 16, Panel);
     for (int l = 0; l < shown; ++l)
-        p.centred(y + 24 + l * 28 + (3 - shown) * 14, lines[l], White, FontNormal);
+        p.centred(y + 24 + l * 28 + std::max(0, 3 - shown) * 14, lines[l], White, FontNormal);
     for (int c = choices ? 0 : 1; c < 2; ++c)
     {
         const Rect r = choices ? choiceRect(c) : okRect(0);
@@ -747,9 +771,10 @@ void Configurator::drawProgress(Painter& p) const
     const int x = (Width - PopupWidth) / 2, y = (Height - PopupHeight) / 2;
     p.roundRect(x, y, PopupWidth, PopupHeight, 16, Panel);
     const ModView& view = m_mods[m_download].view;
-    p.centred(y + 28, "Files for " + view.downloadName, White, FontNormal);
-    if (!view.downloadFrom.empty())
-        p.centred(y + 52, "Files from " + view.downloadFrom, Grey, FontSmall);
+    p.centred(y + 28, (m_saving ? "Installing " : "Files for ") + view.downloadName, White, FontNormal);
+    const std::string from = m_offer.fromZip ? m_offer.folder : view.downloadFrom;
+    if (!m_saving && !from.empty())
+        p.centred(y + 52, "Files from " + from, Grey, FontSmall);
     const int barX = x + 40, barY = y + 78, barW = PopupWidth - 80, barH = 16;
     p.roundRect(barX, barY, barW, barH, barH / 2.0f, Rule);
     const float fraction = std::min(1.0f, std::max(0.0f, m_progress.fraction));

@@ -325,6 +325,31 @@ void onePerAction(Binds* b)
     }
 }
 
+void rightStickToFreeLook(Binds* b)
+{
+    const bool steered = b->flags[0] && (b->axisId[0] == AxisZ || b->axisId[0] == AxisRz);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (b->axisId[i] == AxisZ || b->axisId[i] == AxisRz)
+            b->flags[i] = 0;
+    }
+    for (int d = 0; d < 4; ++d)
+        b->map[HatRightStick + d] = 0;
+    b->map[FreeLookOff] = 0;
+    if (steered && !b->flags[0] && stickRole(*b, 0) == RoleNone)
+        setRole(b, 0, RoleSteer);
+    const StickRole left = stickRole(*b, 0);
+    const struct { uint32_t action; int button, axis; } pedals[2] = { { Accelerate, R1, 1 }, { Brake, L1, 2 } };
+    for (const auto& pedal : pedals)
+    {
+        bool held = left == RoleThrottle || b->flags[pedal.axis];
+        for (int i = 0; i < ButtonCount && !held; ++i)
+            held = b->map[i] == pedal.action;
+        if (!held && !b->map[pedal.button])
+            b->map[pedal.button] = pedal.action;
+    }
+}
+
 const char* controlTypeName(int type)
 {
     static const char* const Names[] = { "1", "2", "3", "4", "Custom" };

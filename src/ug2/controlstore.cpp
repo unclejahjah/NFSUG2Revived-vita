@@ -236,6 +236,7 @@ bool importProfile(Backend& backend, const Record& profile)
     if (has(backend))
         return false;
     Record clean = profile;
+    controlsdata::rightStickToFreeLook(&clean);
     controlsdata::onePerAction(&clean);
     setCustom(backend, clean);
     return true;

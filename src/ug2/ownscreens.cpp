@@ -159,7 +159,7 @@ bool loadPackage(const std::string& name, fepackage::Package* out)
 
 bool loadFromArchive(const std::string& guestPath, const std::string& name, fepackage::Package* out)
 {
-    FILE* file = fopen(win32::File::hostPath(guestPath.c_str()).c_str(), "rb");
+    FILE* file = fopen(win32::File::hostPath(guestPath.c_str(), true).c_str(), "rb");
     if (!file)
         return false;
     std::vector<uint8_t> bytes, chunks;
@@ -167,7 +167,7 @@ bool loadFromArchive(const std::string& guestPath, const std::string& name, fepa
     for (size_t n; (n = fread(block, 1, sizeof(block), file)) > 0;)
         bytes.insert(bytes.end(), block, block + n);
     fclose(file);
-    return fepackage::unpack(bytes.data(), bytes.size(), &chunks) && fepackage::findPackage(chunks, name, out);
+    return fepackage::archiveChunks(bytes.data(), bytes.size(), &chunks) && fepackage::findPackage(chunks, name, out);
 }
 
 void addReplacement(const std::string& name, const Replace& edit)

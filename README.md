@@ -171,6 +171,9 @@ changed; with an existing file only the changed keys are changed in place (Vanil
 line left as it was. Numbers step with Left and Right within the mod's range, Square sets a row back to vanilla, and
 holding Select does that for the whole tab.
 
+A switch shows On only when the game will run it: the settings file has it on and the files it needs are there. With
+files missing it shows Off, whatever the settings file says, and the file is left as it is.
+
 The settings files are under the game folder, `ux0:data/NeedForSpeedUnderground2/`, and can be edited by hand.
 
 The same settings are also in the game, in the pages they belong with (each takes effect at the next start):
@@ -181,9 +184,36 @@ Content), and Options > Controls (hidden camera modes). Vanilla removes the key 
 
 | Entry | Settings file | Needs |
 |-------|---------------|-------|
-| ExtraOptions 5.1.0.1340 by ExOpts Team: EU Car Content | `scripts/NFSU2ExtraOptionsSettings.ini`, `UnlockRegionalCars = 1` in `[Gameplay]` | `CARS/CORSA` and `CARS/PEUGOT106`, each with `GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN` and `PARTS_ANIMATIONS.bin`, copied from a European PC copy of the game; switching it on offers to download them from MediaFire, via nfsmods.xyz (119 MB free space) |
+| ExtraOptions 5.1.0.1340 by ExOpts Team: EU Car Content | `scripts/NFSU2ExtraOptionsSettings.ini`, `UnlockRegionalCars = 1` in `[Gameplay]` | `CARS/CORSA` and `CARS/PEUGOT106`, each with `GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN` and `PARTS_ANIMATIONS.bin`, copied from a European PC copy of the game; switching it on offers to download them from MediaFire, via nfsmods.xyz (119 MB free space), or unpacks your own `Regional US and EU Cars.zip` (below) |
 | ExtraOptions 5.1.0.1340 by ExOpts Team: the options below | the same file, `[LapControllers]` `Minimum`, `Maximum`; `[Drift]` `MaximumMultiplier`, `PlusSign`, `ShowWithoutMultiplying`, `HideNiftyDriftMessages`; `[Menu]` `ShowOutrun`, `ShowSubs`, `ShowSpecialVinyls`, `AnyTrackInAnyRaceMode`, `FreeRunTrackSelect`, `OutrunTrackSelect`; `[Gameplay]` `EnableHiddenCameraModes`, `RemoveRaceBarriers`, `RemoveLockedAreaBarriers`, `ShowPercentOn1LapRaces`, `StartingCash`, `UnlockAllThings`, `NeonBrightness` | nothing more |
 | NFSU/NFSU2 Visual Reputation Remover 1.1 by thelink2012: Visual Rating Removal | `scripts/NFSU2VitaNoVisualRep.ini`, `RemoveVisualRep = 1` in `[NFSU2]`; the mod has no settings file, so the port's own | nothing more |
+
+To install without the launcher's download, put the zip in `mods/downloads/` in the game folder
+(`ux0:data/NeedForSpeedUnderground2/mods/downloads/`, or `ux0:data/NFSU2/mods/downloads/`) and switch the mod on. Make the
+folder yourself; the launcher only reads it and never changes or deletes anything there. The zip must be the MediaFire
+one (nfsmods.xyz's own zips hold only a link), under its exact name, upper or lower case:
+
+- EU Car Content: `Regional US and EU Cars.zip` or `Regional_US_and_EU_Cars.zip` (73 MB; the pack has no version).
+- Development builds, Bayview's Best Car Pack 2.0.1 by moses: `Bayview's_Best_Car_Pack_v2.0.1.zip` (72 MB).
+
+NFSU2 Unlimiter 3.1.1.1337 by nlgxzef has nothing on the Mods tab: its switches come only from a mod package's
+settings file or one placed by hand as `scripts/NFSU2UnlimiterSettings.ini`. The game reads that file as the PC does,
+and a key missing from it leaves the game as it is:
+
+- `EnableExtraCustomization` in `[Main]` needs `scripts/UnlimiterData/_General.ini` and the cars' `<car>.ini`
+  (`[BodyShop]`, `[Specialties]`), `_RimBrands.ini` for the rim brands, and car parts named as `_General.ini`
+  describes. With it on, Extra Options' `NeonBrightness` has no effect (Unlimiter draws all neon at the game's
+  brightness).
+- `DisappearingWheelsFix` in `[Fixes]` draws every part cull zone of every car, so open-wheel add-on cars keep their
+  wheels (more draws).
+- `CabinNeonFix` in `[Fixes]` draws cabin neon parts from the mod's neon menu (Extra Customization with `CabinNeon` in
+  `[Specialties]`, default 1); a missing cabin neon part counts as none, where the PC mod reads a null pointer.
+- `FNGFix` in `[Fixes]` needs `scripts/UnlimiterData/_FNGFixes.ini` naming the menus and objects to clone.
+- `ExpandMemoryPools` in `[Misc]` is not available on the Vita and is ignored. Its doubled pools need about 123 MB more
+  than the game's 196 MB memory area.
+
+underground2.net has the first four at 1 in its own file; Bayview's Best's install has `DisappearingWheelsFix` at 0 and
+the other three at 1.
 
 ### Settings file
 
@@ -191,6 +221,11 @@ With nothing changed the game runs locked to 30 frames a second, in widescreen, 
 
 Two fixes from NFSU2 Extra Options are always on and have no setting: cracked glass and other car damage show
 outside the crash camera too (DamageFix), and the Megalow performance shop shows its own scenery (MegalowPartsFix).
+NFSU2 Unlimiter 3.1.1.1337's car capacity fixes are always on; they change nothing until added cars exist. So are
+its four per-car render settings, `LinkLicensePlateToTrunk`, `ShowTrunkUnderInFE`, `RemoveCentreBrakeWithCustomSpoiler`
+and `HasSunroof` in `[CarRenderInfo]` of `scripts/UnlimiterData/<car>.ini`: a car without the file or the key keeps the game's own value.
+While `scripts/NFSU2UnlimiterSettings.ini` is in the game folder, whatever it says, cars also get Unlimiter's two render
+changes, as on the PC: no tire mask, and LOD A brakes in the game world.
 Headlights can be bound in Options > Controls > Customize: each press switches the lights off, to low beam and to high
 beam. It is on D-pad down in Control Types 2 to 4; Type 1 has none by default.
 
@@ -475,6 +510,8 @@ ninja -C build-vita                                    # -> build-vita/NFSU2VITA
 | `src/lib/` | runtime: guest memory, threads, Win32, C runtime, Direct3D 9 and D3DX |
 | `src/platform/` | Vita backend: GXM renderer, audio, input, sync, logging |
 | `src/ug2/` | entry point, native replacements of game functions |
+| `src/mods/` | the PC mods, a folder each: settings, downloads, installers |
+| `src/launcher/` | the launcher (`eboot.bin`): starts the game, the settings manager, mod downloads |
 | `shaders/` | Cg shaders and compiled binaries |
 | `tools/` | recompiler and build scripts |
 

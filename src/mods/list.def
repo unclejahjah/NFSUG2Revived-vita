@@ -1,0 +1,29 @@
+// The one list of mods, a line each, in the Mods tab's order (docs/adding-a-mod.md). The includer defines the macros it
+// wants.
+
+#ifndef MOD
+#define MOD(id)                 // a mod with its own heading on the Mods tab
+#endif
+#ifndef SETTING
+#define SETTING(id)             // a setting the game reads, on the Mods tab
+#endif
+#ifndef GAME_SETTING
+#define GAME_SETTING(id)        // a setting the game reads, not on the Mods tab
+#endif
+#ifndef TAB_SETTING
+#define TAB_SETTING(id)         // a Mods tab switch the game never reads
+#endif
+#ifndef CAR_SET
+#define CAR_SET(folder, revision)   // mods/<folder> is switched by its chosen cars; its installer's revision
+#endif
+
+#include "extra_options/extra_options.def"
+#include "no_visual_rep/no_visual_rep.def"
+#include "unlimiter/unlimiter.def"
+#include "bayview/bayview.def"
+
+#undef MOD
+#undef SETTING
+#undef GAME_SETTING
+#undef TAB_SETTING
+#undef CAR_SET

@@ -204,7 +204,16 @@ SceGxmAttributeFormat attributeFormat(uint8_t type, uint8_t* components)
 SceGxmPrimitiveType primitiveType(uint8_t primitive)
 {
     return primitive == render::PrimitiveStrip ? SCE_GXM_PRIMITIVE_TRIANGLE_STRIP
-         : primitive == render::PrimitiveFan ? SCE_GXM_PRIMITIVE_TRIANGLE_FAN : SCE_GXM_PRIMITIVE_TRIANGLES;
+         : primitive == render::PrimitiveFan ? SCE_GXM_PRIMITIVE_TRIANGLE_FAN
+         : primitive == render::PrimitiveLines ? SCE_GXM_PRIMITIVE_LINES : SCE_GXM_PRIMITIVE_TRIANGLES;
+}
+
+// Line draws need the line polygon mode; every other draw runs in fill mode.
+void lineMode(SceGxmContext* context, bool lines)
+{
+    const SceGxmPolygonMode mode = lines ? SCE_GXM_POLYGON_MODE_LINE : SCE_GXM_POLYGON_MODE_TRIANGLE_FILL;
+    sceGxmSetFrontPolygonMode(context, mode);
+    sceGxmSetBackPolygonMode(context, mode);
 }
 
 bool powerOfTwo(uint32_t v)
@@ -2164,6 +2173,9 @@ void FrameRenderer::draw(Recorder& r, const render::Frame& frame, uint32_t index
     c.fragment = pr.fragment;
 
     sceGxmSetVertexStream(context, 0, d.vertices);
+    const bool lines = s.primitive == render::PrimitiveLines;
+    if (__builtin_expect(lines, 0))
+        lineMode(context, true);
 #ifdef DEV_TOOLS
     if (m_occlusionPass && &r == &m_main)
     {
@@ -2180,6 +2192,8 @@ void FrameRenderer::draw(Recorder& r, const render::Frame& frame, uint32_t index
     }
 #endif
     sceGxmDraw(context, primitiveType(s.primitive), SCE_GXM_INDEX_FORMAT_U16, d.indices ? d.indices : m_sequence, d.count);
+    if (__builtin_expect(lines, 0))
+        lineMode(context, false);
 }
 
 #ifdef DEV_TOOLS
@@ -2287,7 +2301,7 @@ void FrameRenderer::finishOcclusion(const render::Frame& frame, int label)
     sceGxmFinish(m_context);
     const auto prims = [](const render::DrawCall& d)
     {
-        return d.state.primitive == render::PrimitiveTriangles ? d.count / 3 : d.count > 2 ? d.count - 2 : 0;
+        return render::primitiveCount(d.state.primitive, d.count);
     };
     char path[96];
     snprintf(path, sizeof(path), "ux0:data/NeedForSpeedUnderground2/occlusion_%d.csv", label);
@@ -2473,7 +2487,12 @@ void FrameRenderer::drawPrecomputed(Recorder& r, const render::Frame& frame, uin
 
     sceGxmPrecomputedDrawSetParams(draw, primitiveType(s.primitive), SCE_GXM_INDEX_FORMAT_U16,
                                    d.indices ? d.indices : m_sequence, d.count);
+    const bool lines = s.primitive == render::PrimitiveLines;
+    if (__builtin_expect(lines, 0))
+        lineMode(context, true);
     sceGxmDrawPrecomputed(context, draw);
+    if (__builtin_expect(lines, 0))
+        lineMode(context, false);
 }
 
 void FrameRenderer::planFrame(const render::Frame& frame, bool stretchDirect)
