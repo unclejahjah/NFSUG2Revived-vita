@@ -73,6 +73,7 @@ int roam_host_hud_line(char* tx, int n);
 int roam_host_chat_menu(const char** title, const char** keys, const char** texts, int max, char* hint, int hintSize);
 void roam_host_net_thread(void);
 void hiddenraces_frame(void);        // hiddenraces.c: Show hidden races (HiddenRaces)
+void plates_frame(void);             // plates_vita.c: the plates' textures the cars want (its guest calls on this CPU)
 void gpsdistance_hud(struct CPU* c); // gpsdistance.c: GPS distance (GpsDistance)
 uint64_t roam_host_run_us(void);
 void revived_link_control_send(const char* json);   // revived_link.cpp
@@ -1396,6 +1397,15 @@ void frame(win32::WinApplication* app, x86::CPU& cpu)
     if (!nfsu2_guest_base)
         nfsu2_guest_base = win32::g_guestBase;
     hiddenraces_frame();
+    {
+        win32::WinApplication* const app0 = s_app;
+        x86::CPU* const cpu0 = s_cpu;
+        s_app = app;
+        s_cpu = &cpu;
+        plates_frame();
+        s_app = app0;
+        s_cpu = cpu0;
+    }
     if (s_state < 0)
         return;
     if (!s_state)

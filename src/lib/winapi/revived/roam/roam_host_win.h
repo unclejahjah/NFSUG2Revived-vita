@@ -106,11 +106,15 @@ void showoff_car(CPU *c, int k, uint32_t car, uint8_t open);
 #ifdef ROAM_VITA_PLATES
 const char *roam_host_plate_mine(void);   /* the Vita port: plates_vita.c (the .ini's Plate) */
 #define rh_plate_mine()  roam_host_plate_mine()
+void plates_friend(int k, uint32_t car, const char *text);   /* plates_vita.c: friends' cars wear theirs */
+void plates_forget(void);
+#define rh_plate_car(k, car, text) plates_friend((k), (car), (text))
+#define rh_plates_forget() plates_forget()
 #else
 #define rh_plate_mine()  ""
-#endif
 #define rh_plate_car(k, car, text) ((void)(k), (void)(car), (void)(text))
 #define rh_plates_forget() ((void)0)
+#endif
 #ifdef ROAM_VITA_SHOWOFF
 /* the Vita port: stance_vita.c (yours from the .ini's Stance rows, friends' from their car records) */
 int  stance_wire_mine(int16_t v[5]);

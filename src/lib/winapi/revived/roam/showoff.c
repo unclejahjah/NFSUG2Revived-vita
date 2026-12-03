@@ -491,8 +491,11 @@ __attribute__((weak)) void hood_draw_begin(CPU *c);
 __attribute__((weak)) void hood_draw_end(void);
 void sub_00620ae0_orig(CPU *c);
 #ifdef SHOWOFF_VITA
-static uint32_t plates_begin(uint32_t ri){ (void)ri; return 0; }   /* (no license plates of our own on the Vita) */
-static void plates_end(uint32_t before){ (void)before; }
+/* plates_vita.c: the car's own license plate while it is drawn (none where it is not built in) */
+__attribute__((weak)) uint32_t plates_vita_begin(uint32_t ri);
+__attribute__((weak)) void plates_vita_end(uint32_t before);
+static uint32_t plates_begin(uint32_t ri){ return plates_vita_begin ? plates_vita_begin(ri) : 0; }
+static void plates_end(uint32_t before){ if (plates_vita_end) plates_vita_end(before); }
 #else
 uint32_t plates_begin(uint32_t ri);               /* plates.c: the car's own license plate while it is drawn */
 void plates_end(uint32_t before);

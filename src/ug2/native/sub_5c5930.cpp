@@ -5,6 +5,8 @@
 #include <platform/cached.h>
 #include <platform/config.h>
 
+extern "C" __attribute__((weak)) void plates_model(uint32_t item, uint32_t keep[2]);   // plates_vita.c
+
 namespace ug2
 {
 void sub_5c5930_guest(win32::WinApplication* app, x86::CPU& cpu);
@@ -217,6 +219,13 @@ const shadow::Spec spec = {"sub_5c5930", shadow::Eax | shadow::Ecx | shadow::Edx
 
 void sub_5c5930(win32::WinApplication* app, x86::CPU& cpu)
 {
+    // a car with a license plate of its own (revived/roam/plates_vita.c): its plate's texture in the model's texture
+    // table while the model goes into the render lists, which keep it; the game's back after, for the next car
+    uint32_t keep[2] = { 0, 0 };
+    if (plates_model)
+        plates_model(rc::ld32(cpu.esp + 4), keep);
     shadow::call(spec, app, cpu, body, sub_5c5930_guest, declare);
+    if (keep[0])
+        rc::st32(keep[0], keep[1]);
 }
 }}

@@ -360,6 +360,11 @@ static const StanceV *fe_car(uint32_t ride){
     return v;
 }
 
+/* plates_vita.c: the front end's car (its ride) is of the type of the car we drive (the garage, the shops show it) */
+int plates_fe_car_ours(uint32_t ride){
+    return guest_ok(ride, 4u) && record_is_type(record(driven()), MR32(ride));
+}
+
 /* ---- the Car Shop's page (menu_entry.cpp, options_menu.cpp's Car rows) ------------------------------------------- */
 static float game_camber(uint32_t ride){
     if (!guest_ok(ride, RIDE_PLATES + 1u)) return 0;
