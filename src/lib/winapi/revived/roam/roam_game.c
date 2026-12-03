@@ -474,8 +474,8 @@ typedef struct {
     uint32_t h_orig;                          /* a car of our own: its first ride (an opponent's copy) */
     int      have_orig, activated;
     uint32_t cfg_gen;  int pending_cfg;       /* the record the car shows / one waiting */
-    int      stance; int16_t stance_v[5];     /* the car's stance, as its record has it (RC_EXT_STANCE; 0: none) ... */
-    int      stance_new; int16_t stance_vnew[5];   /* ... the record being loaded's, the car's once it is on */
+    int      stance; int16_t stance_v[6];     /* the car's stance, as its record has it (RC_EXT_STANCE; 0: none) ... */
+    int      stance_new; int16_t stance_vnew[6];   /* ... the record being loaded's, the car's once it is on */
     uint32_t look;                            /* hash of the record the car shows (0: none) */
     /* the crash damage of the friend's car (its DENTS, rc_peer dents_*: damage_peers makes it on the car), as of the
      * peer's dents_gen dmg_gen (of the peer at index dmg_idx: co-op moves a slot to player 2's session's peer) */
@@ -798,19 +798,22 @@ static int car_cfg(uint32_t car, int mine, uint8_t *out, int cap, char *tname){
     cfg_rating(car, &c);                             /* the car as the game rates it (the others' games cannot: RC_EXT_RATING) */
     int horn = mine ? rh_horn_mine() : -1;           /* the horn the others hear from this car */
     if (horn >= 0){ c.has_horn = 1; c.horn = (uint8_t)horn; }
-    int16_t st[5];                                   /* the stance the others see this car with (stance.c) */
+    int16_t st[6] = {0};                             /* the stance the others see this car with (stance.c) */
     if (mine && rh_stance_mine(st)){
         c.has_stance = 1; c.stance_fc = (uint8_t)st[0]; c.stance_rc = (uint8_t)st[1];
         c.stance_fo = st[2]; c.stance_ro = st[3]; c.stance_tw = (uint8_t)st[4];
+        c.stance_rh = (int8_t)(st[5] / 2);           /* the ride height, 2 mm units (the record's 8th byte) */
     }
     /* our car with its hood off (stance_vita.c): its hood's slots (9 HOOD, 0x19 HOOD_UNDER, 0x34 DECAL_HOOD) left out,
      * so every game on the server (the PC plugin, the browser, the Vita) builds it with none, as it does any slot a
      * record does not name */
     int nohood = mine && rh_nohood_mine();
+    int nowing = mine && rh_nowing_mine();           /* its wing off: slot 0xC (SPOILER) left out the same way */
     for (uint32_t sl = 0; sl < RC_PART_SLOTS; sl++){
         uint32_t part = MR32(ride + 0x590u + 4u * sl);
         if (!part || !ok(part, 0xe)) continue;
         if (nohood && (sl == 9u || sl == 0x19u || sl == 0x34u)) continue;
+        if (nowing && sl == 0xcu) continue;
         uint32_t key = (uint32_t)MR16(part + 2u) << 16 | MR16(part);
         uint32_t own = rd32(owners + 4u * MR8(part + 7u));
         c.part[c.n_parts].slot = (uint8_t)sl; c.part[c.n_parts].key = key; c.part[c.n_parts].owner = own; c.n_parts++;
@@ -2207,7 +2210,7 @@ static int begin_load(CPU *c, int k, const uint8_t *cfg, int len, uint32_t gen){
     s->load_t0 = roam_plat_now_us(); s->load_f0 = rh_frame(); s->pending_cfg = 1; s->cfg_gen = gen;
     s->stance_new = cc.has_stance;
     s->stance_vnew[0] = cc.stance_fc; s->stance_vnew[1] = cc.stance_rc; s->stance_vnew[2] = cc.stance_fo; s->stance_vnew[3] = cc.stance_ro;
-    s->stance_vnew[4] = cc.stance_tw;
+    s->stance_vnew[4] = cc.stance_tw; s->stance_vnew[5] = (int16_t)(cc.stance_rh * 2);
     s->look = rc_fnv1a_bytes(cfg, (uint32_t)len);
     snprintf(s->carname, sizeof s->carname, "%s", cc.type_name);
     s->want_load = 1; s->want_parts = (uint16_t)cc.n_parts; s->want_skin = (uint16_t)skin;

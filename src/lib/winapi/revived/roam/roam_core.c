@@ -796,7 +796,7 @@ int rc_carcfg_encode(const rc_carcfg *c, uint8_t *out, int cap){
     if (c->has_stance){
         rc_put8(&w, RC_EXT_STANCE); rc_put8(&w, 8);
         rc_put8(&w, c->stance_fc); rc_put8(&w, c->stance_rc); rc_put16(&w, (uint16_t)c->stance_fo); rc_put16(&w, (uint16_t)c->stance_ro);
-        rc_put8(&w, c->stance_tw); rc_put8(&w, 0);
+        rc_put8(&w, c->stance_tw); rc_put8(&w, (uint8_t)c->stance_rh);
     }
     return w.err ? -1 : (int)w.n;
 }
@@ -835,7 +835,7 @@ int rc_carcfg_decode(const uint8_t *p, int len, rc_carcfg *c){
         else if (tag == RC_EXT_STANCE && l >= 8 && r_have(&r, l)){
             c->stance_fc = (uint8_t)rc_get8(&r); c->stance_rc = (uint8_t)rc_get8(&r);
             c->stance_fo = (int16_t)rc_get16(&r); c->stance_ro = (int16_t)rc_get16(&r);
-            c->stance_tw = (uint8_t)rc_get8(&r); (void)rc_get8(&r);
+            c->stance_tw = (uint8_t)rc_get8(&r); c->stance_rh = (int8_t)rc_get8(&r);   /* (the ride height: 0 from older games) */
             r.n += l - 8;                                /* (what a later core adds after: skipped) */
             /* (any value the wire can carry is drawn within this game's ranges: stance.c clamps) */
             c->has_stance = !r.err;
