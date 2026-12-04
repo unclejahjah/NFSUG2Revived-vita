@@ -8,7 +8,7 @@ Changes fall into two groups. Compatibility changes replace what the Vita does n
 
 It is very possible that some of these changes have brought about unexpected bugs/crashes that do not exist in the PC version, and this is something that will constantly be addressed with updates.
 
-[Install](#install) · [Controls](#controls) · [Settings](#settings) · [Online](#online-and-lan-play) · [Report Bug](../../issues)
+[Features](#feature-reference) · [Install](#install) · [Controls](#controls) · [Settings](#settings) · [Online](#online-and-lan-play) · [Career](#career) · [Changelog](#changelog-by-test-build) · [Report Bug](../../issues)
 
 > **Playtest.** The game is playable in all aspects. The entire career mode is working, and the framerate is good in most scenes.
 > Expect rough edges.
@@ -16,31 +16,137 @@ It is very possible that some of these changes have brought about unexpected bug
 ## What this fork adds
 
 This fork builds on [danos-x5/NFSUG2_VITA](https://github.com/danos-x5/NFSUG2_VITA) (up to v0.9.4, with its
-language setting, headlights, Extra Options rows, stick settings and NFSU2 Unlimiter) and adds:
+language setting, headlights, Extra Options rows, stick settings and NFSU2 Unlimiter) and brings the PS Vita most of
+what [nfsu2.xyz](https://nfsu2.xyz) (NFSU2 Revived, the browser version) has. The [Feature reference](#feature-reference)
+below lists every feature with how to use it and its setting; the sections after it go into detail.
 
 - **Online play on the NFSU2 Revived server** ([nfsu2.xyz](https://nfsu2.xyz)): the game's Online and LAN menus
   reach the players of the browser version, and `online_server=` in the settings file picks a community server for
   the `direct` mode. See [Online and LAN play](#online-and-lan-play).
-- **Free roam with other players**, NFSU2 Revived's free-roam mod built in: names and flags over players' cars,
-  **quick chat** (Triangle, then a phrase button), typed messages to friends, a chat log on the left, crews, and
-  adding friends nose to nose or by name. See [Free roam with other players](#free-roam-with-other-players).
+- **Free roam with other players**, NFSU2 Revived's free-roam mod built in: names, flags and license plates on
+  players' cars, **quick chat** with sixteen phrases in four groups, typed messages to friends, a chat log on the left,
+  crews, friends, the same weather for everyone, and the phone's **Friends, Nearby and Races** pages. See
+  [Free roam with other players](#free-roam-with-other-players) and [The phone](#the-phone-friends-nearby-races-and-tracks).
 - **Races with other players from free roam:** drive up to a race spot and open a lobby or join one, with a lobby
   panel on the left and the game's own rings on the ground at race spots. The Vita can host too, with the PC game's
   `server.dll` and `server.cfg`. See [Races with other players](#races-with-other-players).
 - **NFSU2 Revived's free-roam extras:** player messages, outruns and drift battles with other players, drift mode
-  with the drift event's own score box, horns other players hear, their car sounds, show-off (hood, trunk and doors)
-  and blocked players. See [Free roam extras](#free-roam-extras).
-- **Stance and Hood off** per car, in Customize's Body Shop (Stance, after Rims), seen by the players near you. See
-  [Stance and Hood off](#stance-and-hood-off).
+  with the drift event's own score box and an angle meter, horns other players hear, their car sounds, show-off (hood,
+  trunk and doors) and blocked players. See [Free roam extras](#free-roam-extras).
+- **nfsu2.xyz's career changes:** 10 garage slots and **Trade Car**, **Save** in the pause menu, unique parts after
+  Caleb, **Race again**, and **Tracks** (free roam on the race tracks' own maps). See [Career](#career).
+- **nfsu2.xyz's map and HUD mods:** the career's hidden races on the map, the distance to your GPS destination, and the
+  Bank and top-left box shown only when they have something to say. See [Map and HUD](#map-and-hud).
+- **Car looks:** Stance (camber, offset, tire width, front and rear ride height), Wing off and Hood off per car in
+  Customize's Body Shop, your own license plate, and the Corolla's factory stickers off. See
+  [Stance, Hood off and car looks](#stance-hood-off-and-car-looks).
+- **Vinyls and mod packs:** the game's hidden vinyl category, Art Factory 28 to 34 from nfsu2.xyz's vinyl packs, and
+  nfsu2.xyz's `MODPACKS` (such as the open construction tunnel). See [Vinyls](#vinyls) and [Mod packs](#mod-packs).
 - **Vita Settings**, an icon in the game's own menus with the browser version's settings, made of the game's own
   option screens, including **cloud saves** on nfsu2.xyz. See [Vita Settings](#vita-settings).
 - **Controls in the game's own Options > Controls:** Horn, Drift Mode and Quick Chat rows in Customize, bound by
-  pressing the button, and Hold or Press for the game's own actions. See [Controls](#controls).
+  pressing the button, Hold or Press for the game's own actions, and a Press and a Hold action sharing one button.
+  See [Controls](#controls).
 - **Crash and freeze reports** in `crashes/`, and the last run's log kept. See [Crash reports](#crash-reports).
-- **Quality of life:** digital steering, free look that eases back, fast travel from the World Map and skipping the
-  intro movies. See [Quality of life options](#quality-of-life-options).
-- Faster loading of other players' cars in free roam (car builds spread over frames, the parts database indexed),
-  and a stand-in car for another player's car whose files your game folder does not have (such as the EU cars).
+- **Quality of life:** digital steering, a right stick camera, free look that eases back, fast travel from the World
+  Map and skipping the intro movies. See [Quality of life options](#quality-of-life-options).
+- **Its own app and data folder:** title ID `NFSU2REVD`, game files in `ux0:data/NFSU2REVD/`, so it sits beside
+  danos' port without sharing saves or settings. See [Moving from the old folder](#moving-from-the-old-folder).
+- Faster loading of other players' cars in free roam (car builds spread over frames, the parts database indexed,
+  simpler models sooner), and a stand-in car for another player's car whose files your game folder does not have (such
+  as the EU cars).
+
+## Feature reference
+
+One line per feature: where to find it, how to use it, and the setting that switches it. "cfg" is
+`NeedForSpeedUnderground2.cfg` and "ini" is `scripts/NFSU2FreeRoam.ini`, both in `ux0:data/NFSU2REVD/`; Vita Settings
+edits both (see [Settings](#settings)). **Tested** says how far it has been played on a real Vita: *yes* (played and
+working), *light* (played a little, may have rough edges) or *no* (in a test build, not yet confirmed on hardware).
+
+### Features: online and free roam
+
+| Feature | How to use it | Setting | Tested |
+|---------|---------------|---------|--------|
+| NFSU2 Revived server | The game's Online and LAN menus; free roam with others needs it | cfg `network=revived` (default) | yes |
+| Your claimed name | Vita Settings > Multiplayer: Player name and Passphrase (Cross opens the keyboard) | cfg `revived_name`, `revived_passphrase` | yes |
+| Free roam with others | Copy the ini into `scripts/`, or Vita Settings > Mods > Free roam On | ini `Enable` | yes |
+| Names, flags | Over other players' cars; pick your flag in Vita Settings > Free Roam | ini `Names`, `Flag`, `ShowFlags` | yes |
+| Worlds (rooms) | Only players in the same world meet; Vita Settings > Free Roam > World | ini `Room` | no |
+| Crews | Crew-mates' names and map arrows in the crew colour | ini `Crew`, `CrewColours` | light |
+| Quick chat (16 phrases) | Triangle, a direction for a group, the same direction again for its phrase; Circle goes back | ini `QuickChat`, `QuickChatPhrases`, `QuickChatGroups`; cfg `quick_chat_button`, `quick_chat_mode` | no |
+| Typed messages | In quick chat press Select: the Vita keyboard, to friends only | (always on with quick chat) | yes |
+| Chat log | Left of the screen: quick chat near you, friends' messages (gold) | (always on) | yes |
+| Add friend | Nose to nose with a player, quick chat, Add friend; or Vita Settings > Social > Add friend by name | Vita Settings > Social | light |
+| Blocked players | You and they never see each other | ini `Blocked` | light |
+| Same weather | Everyone in free roam has the same rain, from the clock | (always on in free roam with others) | no |
+| Car meets | nfsu2.xyz's parked-car meets, as the PC plugin has them | (built in) | no |
+| Phone: Friends, Nearby, Races | The game's SMS screen, pages before Inbox; Cross joins, Triangle invites or hosts, Square for More | (with free roam with others) | no |
+| Phone: friends' messages | In the SMS screen's Inbox after the game's own; Cross replies, Square deletes | (with free roam with others) | no |
+
+### Features: races with other players
+
+| Feature | How to use it | Setting | Tested |
+|---------|---------------|---------|--------|
+| Open a lobby | D-pad Up at a race spot (a career race's card asks Solo or Multiplayer) | ini `Races` | yes |
+| Join a lobby | Hold D-pad Left at the race spot, or Cross on the phone's Races page from anywhere | ini `Races` | yes |
+| Start / Friends only | Hosting: D-pad Up starts once a second player is in; hold D-pad Down for Friends only | | light |
+| Hosting | Needs `server.dll` and `server.cfg` (patch 1.2) next to `SPEED2.EXE` | | light (a second hosted race in one session is unconfirmed) |
+| Race rings | The race type's ring on the ground where a career marker is gone | ini `RaceRings` | yes |
+| Call a trip off | Hold Start + Select for 2 seconds if the LAN menus stop answering | | light |
+
+### Features: free roam extras
+
+| Feature | How to use it | Setting | Tested |
+|---------|---------------|---------|--------|
+| Player messages | A line at the top when a player joins, leaves or opens a race nearby | (always on) | yes |
+| Outruns with players | Stay close; Engage when the outrun icon shows | (always on) | light |
+| Drift mode | Hold D-pad Right: score box under the Bank, with Best, multiplier, Total and the drift angle | cfg `drift_button`, `drift_button_mode` | light |
+| Drift battle | Drift mode on, then Engage another player's outrun | | light |
+| Horn | Red button on the right edge, or a bound button; nine sounds | ini `Horn`; cfg `horn_button`, `horn_touch_button` | light |
+| Other players' car sounds | Their engines, nitrous and hydraulics | ini `CarSounds` | light |
+| Show-off | Select + L with the car standing: hood, trunk, doors, all, closed | (always on) | light |
+
+### Features: career
+
+| Feature | How to use it | Setting | Tested |
+|---------|---------------|---------|--------|
+| 10 garage slots | The career's car select has slots 6 to 10, two opening per stage | (always on) | yes |
+| Trade Car | Garage car select, Square: sells the car for 80 % of what you spent on it | (always on) | no |
+| Save in the pause menu | Career free roam's pause menu, Save after Return to Explore Mode | (always on) | light |
+| Unique parts after Caleb | Once Caleb is beaten every career car's shops have the unique parts | (always on) | no |
+| Race again | Won races of finished stages come back on the map, a few at a time, and pay again | ini `RaceAgain`, `RaceAgainCount` (Vita Settings > Career) | no |
+| Tracks | Phone, Tracks page: Cross loads free roam on a race track's own map, or back to the city | (always on in career free roam) | no |
+| Fast travel | World Map, pick a place, Accept, then **No** to the GPS question | cfg `fast_travel` | yes |
+
+### Features: map and HUD
+
+| Feature | How to use it | Setting | Tested |
+|---------|---------------|---------|--------|
+| Hidden races | The career's 33 hidden races on the map like the others | ini `HiddenRaces` (Vita Settings > Mods) | no |
+| GPS distance | Distance to the GPS destination under its arrow | ini `GpsDistance` (Vita Settings > Mods) | no |
+| Bank and top-left box | Shown only after money changes, or when there is a message or marker | (always on) | no |
+| Chat log position | Starts lower, clear of the D-pad's arrow | (always on) | no |
+
+### Features: car looks, vinyls and mods
+
+| Feature | How to use it | Setting | Tested |
+|---------|---------------|---------|--------|
+| Stance | Customize > Body Shop > Stance (after Rims): camber, offset, tire width | ini `Stance`; per car in the profile's `MODPARTS.DAT` | light |
+| Front and rear ride height | Same page; the body tilts when they differ | per car | no |
+| Wing off | Same page: takes the spoiler off | per car | no |
+| Hood off | Same page: the engine shows | per car | light |
+| License plate | Same page, last row: up to 8 letters and digits on every car | ini `Plate` | no |
+| Corolla stickers off | Same page, only while you drive a Corolla | ini `CorollaStickers` | no |
+| Hidden vinyl category | Vinyl shop, after Sponsor, for cars that have any | (always on) | no |
+| Art Factory 28 to 34 | Vinyl shop, after Art Factory 27, once vinyl packs are in `VINYLPACKS/` | (on when the packs are there) | no |
+| Mod packs (tunnel) | `MODPACKS/<mod>/...`, for example the open construction tunnel in free roam | (on when the pack is there) | no |
+| EU cars | Corsa and 106 in the US game, or as a stand-in for other players' EU cars | Extra Options `UnlockRegionalCars` | light |
+
+### Not on the Vita yet
+
+nfsu2.xyz features with no public code to port, or that need the browser: turn signals and hazards, GPS signals, crash
+damage and headlights seen by other players, 20 slots after Caleb, UG1 vinyls, HQ vinyls, open parking lots, travel
+points to UG1 tracks and other cities, and trips to a friend from the Tracks page.
 
 ## Requirements
 
@@ -62,7 +168,10 @@ The port sets the Vita's CPU and GPU clocks itself, so the game runs without an 
 
 1. Download `NFSU2VITA.vpk` from the [Releases](../../releases) page. You can also build it yourself from your game
    folder (see [Build](#build)).
-2. Copy `NFSU2VITA.vpk` to the Vita and install it with VitaShell.
+2. Copy `NFSU2VITA.vpk` to the Vita and install it with VitaShell. Test builds are named
+   `NFSU2REVD-combined-test<N>.vpk` and install the same way. With VitaShell's FTP (Select in VitaShell starts it),
+   put the VPK in `ux0:downloads/`, then open it there in VitaShell and confirm the install. An update installs over
+   the app and keeps the data folder.
 3. On your computer, open the game folder (the one with `SPEED2.EXE`) and copy **everything inside it**, every file
    and folder including `MOVIES`, to `ux0:data/NFSU2REVD/` (VitaShell's FTP or USB mode works).
    `SPEED2.EXE` must end up at `ux0:data/NFSU2REVD/SPEED2.EXE`, not in a subfolder.
@@ -146,10 +255,13 @@ Extra buttons in this fork (free roam online, and Vita Settings). Horn, Drift Mo
 | Button | Action |
 |--------|--------|
 | Select + Up | Vita Settings |
-| Right stick (while the Control Type leaves it free) | Free look: aims the race camera; let go under 120 degrees round and it eases back (`free_look_ease_back`) |
-| Triangle, then Up, Left, Right, Cross, Circle or Square | Online free roam: quick chat (see [Quick chat](#quick-chat)); Triangle again closes it |
+| Right stick (while the Control Type leaves it free) | Turns the chase camera round the car (`camera_stick`, on by default; in hood and bumper views down looks back). With `camera_stick=off` it is free look: let go under 120 degrees round and it eases back (`free_look_ease_back`) |
+| Triangle, then a D-pad direction, then the same direction | Online free roam: quick chat, a group then its phrase (see [Quick chat](#quick-chat)); Circle goes back, Triangle again closes it |
 | Triangle, then Select | Online free roam: type a message to a friend on the Vita keyboard |
-| Triangle, then Down | Online free roam: ask the player nose to nose with you to be friends |
+| Triangle, then the button shown at Add friend | Online free roam: ask the player nose to nose with you to be friends |
+| Read SMS (the phone), then L / R | The phone's Friends, Nearby, Races and Tracks pages: Cross join or travel, Triangle invite or host, Square More (see [The phone](#the-phone-friends-nearby-races-and-tracks)) |
+| Square on the garage's car select | Career: Trade Car (see [Career](#career)) |
+| Start, then Save | Career free roam: save from the pause menu |
 | Red HORN button on screen, or the Horn button set in Customize (off by default) | Online free roam: horn (`horn_button`) |
 | Hold D-pad Right (Customize: Drift Mode) | Online free roam: drift mode on or off (`drift_button`) |
 | D-pad Left, then No to the GPS question | Fast travel to the place picked on the World Map (`fast_travel`) |
@@ -169,9 +281,12 @@ only holding it does the horn or drift (a tap reaches the game even when a slow 
 **Vita Settings**, the main menu icon where Online was (Online is not offered), opens the game's own Options screens
 with the settings of the browser version's Settings page that the Vita has, in the same groups: Multiplayer, Free
 Roam, Free Roam extras, Social (friends, crews and quick chat), System (Sound and Display, each under its own
-heading), Performance, Game, Saves and Mods (NFSU2 Revived, free roam and EU Car Content, each switched on or off). It is also the last icon in the game's Options, and Select + Up opens it
+heading), Performance, Game, Saves, Mods (NFSU2 Revived, free roam, EU Car Content, Extra Options rows, Stance,
+Show hidden races and GPS distance, each switched on or off) and Career (Race again). It is also the last icon in the game's Options, and Select + Up opens it
 from any front-end menu (not in a race). Pick a group, then change a setting with left and right as in the game's options; Cross on a text
-setting, such as a name or the passphrase, opens the Vita keyboard. Each change is saved at once to the same files as
+setting, such as a name or the passphrase, opens the Vita keyboard. Each page has 13 rows at most; Social edits quick
+chat one group at a time, and the Car Shop's Stance page (Customize > Body Shop > Stance) uses the same screens for
+the car's own rows. Each change is saved at once to the same files as
 a hand edit and as the start-up screen's: `NeedForSpeedUnderground2.cfg` and free roam's `scripts/NFSU2FreeRoam.ini`.
 `log_info` and the garage stick settings apply at once; the others apply when the game starts again, and the game says
 so the first time one changes. The last icon, **Save and Restart**, restarts the game. The passphrase is never shown or
@@ -276,13 +391,13 @@ Delete the file to get a fresh copy on the next start.
 
 | Setting | Values | What it does |
 |---------|--------|--------------|
-| `frame_rate` | `30` (default), `0` | Locked to 30 frames a second for steady pacing, or unlocked |
+| `frame_rate` | `30` (default), `60`, `0` | Locked to 30 frames a second for steady pacing, each frame shown for one vblank, or unlocked |
 | `rear_touch` | `on` (default), `off` | Rear touch pad L2, R2, L3, R3 (unbound until set in Options > Controls) |
 | `garage_stick` | `on` (default), `off` | The right stick turns the car in the garage and customisation menus. `garage_stick_deadzone` (default `30`, percent, 0 to 70) tunes it. The right stick does not move menu selections |
 | `free_look_deadzone` | `30` (default), `0` to `70` | Dead zone of the right stick for free look |
 | `stick_cone_angle` | `25` (default), `0` to `45` | Steer/throttle stick: degrees off its axis that still count as a full push; `0` is the PC game's way |
 | `dev_world_lod_pixels` | `64` (default), `0` (off), a width in pixels | Experimental. Scenery narrower than this on screen uses its simpler model. `128` gives more speed; higher values show more pop-in. The old name `world_lod_pixels` still works |
-| `dev_world_min_pixels` | `12` (default), `0` (off) to `64` | Experimental. Scenery smaller than this on screen is not drawn. More speed, more pop-in. The old name `world_min_pixels` still works |
+| `dev_world_min_pixels` | `4` (default), `0` (off) to `64` | Experimental. Scenery smaller than this on screen is not drawn. More speed, more pop-in. The old name `world_min_pixels` still works |
 | `optimised_particles` | `on` (default), `off` | Cheaper tyre smoke and other particles with a picture close to the original, or exactly as the original game |
 | `music_hw_decode` | `on` (default), `off` | Music decoded by the Vita's hardware MP3 decoder instead of the game's own decoder, which frees the CPU. If the hardware decoder cannot start, the game's decoder plays it |
 | `audio_mix_rate` | `0` (default: the game's choice, 44100 with the Vita preset), `32000`, `22050` | Rate the game mixes its sound at. `32000` matches most of the game's sounds and music and needs less CPU; `22050` is cheaper still but duller |
@@ -308,6 +423,21 @@ Delete the file to get a fresh copy on the next start.
 | `horn_touch_button` | `on` (default), `off` | The round red horn button on the right edge of the screen, above the N2O meter, in free roam |
 | `crash_report` | `on` (default), `off` | Write a crash report when the game crashes (see [Crash reports](#crash-reports)) |
 | `stall_seconds` | `8` (default), seconds | How long without a frame before a freeze report is written |
+| `camera_stick` | `on` (default), `off` | While driving the right stick turns the chase camera round the car (hood and bumper views: down looks back); off is 0.9.0's free look |
+| `camera_stick_speed` | `4` (default), `1` to `10` | How fast the right stick camera turns and comes back |
+| `nitro_accelerates` | `off` (default), `on` | Nitro also gives full throttle, in every control scheme |
+| `hold_binds` | empty (default), action names | Options > Controls > Customize's Hold rows: the game's actions that act only once their button is held a quarter of a second |
+| `shared_binds` | empty (default), button names | Customize: buttons that carry a second action (one set to Press, the other to Hold) |
+| `quick_chat_mode` | `toggle` (default), `hold` | Quick chat opens at a press and closes at the next, or is open while held |
+| `movies` | `vp6preferred` (default), `vp6only` | Converted `.mp4` movies when present, or always the game's `.vp6` |
+| `audio_block_ms` | `20` (default), `5` to `40` | Length of one sound output block; shorter lowers latency and costs more CPU |
+| `audio_silence_db` | `-60` (default), `-90` to `0`, `off` | Sounds quieter than this are not mixed, saving CPU |
+| `optimised_motion_blur` | `on` (default), `off` | Motion blur at half size, close to the original picture |
+| `optimised_light_trails` | `on` (default), `off` | Light trails drawn only where there is light |
+| `use_core3` | `on` (default), `off` | Use the Vita's third CPU core when it can be unlocked (CapUnlocker) |
+| `core3_tasks` | `helpers` (default), `jobs` | Work on the third core |
+| `texture_cache_mb` | `12` (default), `0` to `64` | Memory for kept texture levels |
+| `texture_heap_mb` | `0` (default: no cap), MB | Largest size of the texture heap |
 
 Horn, Drift Mode and Quick Chat are also rows at the end of Options > Controls > Customize: Cross then a button binds
 them, Left and Right switch Hold and Press (Quick Chat: Toggle and Hold), Square sets Horn or Drift Mode off.
@@ -322,6 +452,43 @@ new name.
 
 The stick dead zone, outer limit and sensitivity are per stick in Options > Controls > Sticks (saved in `registry.txt`); the
 old `stick_deadzone` and `stick_response` keys are read once to fill them in.
+
+### Free roam settings file
+
+`scripts/NFSU2FreeRoam.ini` (section `[FreeRoam]`) holds free roam's settings and nfsu2.xyz's mod switches. Vita
+Settings writes the same keys. Keys marked *start* are read when the game starts.
+
+| Key | Default | What it does | In Vita Settings |
+|-----|---------|--------------|------------------|
+| `Enable` | `1` (in the file) | Free roam with others on or off; without the file it is off | Mods > Free roam |
+| `Name` | empty (profile name) | The free roam name (`revived_name` is the server's) | |
+| `Room` | empty (main world) | Only players in the same world meet | Free Roam > World, Own world |
+| `Crew`, `CrewColours` | empty | Up to 4 crews and their colours (6 hex digits each) | Social |
+| `Collide` | `0` | `1` solid cars (experimental), `0` ghosts | Free Roam > Ghost mode |
+| `MaxPlayers`, `MaxCars` | `8`, `2` | Group size, and players' cars shown at once | Free Roam |
+| `CarPoolKB` | `24000` | Car memory in free roam, KB | |
+| `Rate`, `Delay`, `Extrap` | the plugin's | Update rate, smoothing delay, prediction | Free Roam |
+| `Names` | `1` | Names over players' cars | Free Roam |
+| `Flag`, `ShowFlags` | empty, `1` | Your flag code (`gb`, `us`, `gb-eng`...), flags shown | Free Roam |
+| `Races` | `1` | Races with other players from free roam | |
+| `RaceRings` | `1` | Rings at race spots with no career marker | Free Roam |
+| `QuickChat` | `1` | Quick chat on or off | Social |
+| `QuickChatPhrases` | `0,1,...,14,152` | The sixteen phrases, group by group (up, right, down, left) | Social (per group) |
+| `QuickChatGroups` | `hi,reply,drive,race` | The four groups' names | Social > Group name |
+| `Blocked` | empty | Players you never see, by name, comma separated (up to 32) | Free Roam extras |
+| `Horn` | `dual` | Your horn: `dual`, `single`, `truck`, `train`, `klaxon`, `cucaracha`, `clown`, `trombone`, `sputter`, `off` | Free Roam extras |
+| `CarSounds` | `1` | Other players' engines, nitrous and hydraulics | Free Roam extras |
+| `Stance` | `0` | Stance on your cars | Mods; Car Shop Stance page |
+| `Plate` | empty (game's own) | Your license plate, up to 8 capitals and digits | Car Shop Stance page |
+| `CorollaStickers` | `1` | `0` takes the Corolla's stripe and TWIN CAM 16 off | Car Shop Stance page |
+| `HiddenRaces` | `0` | *start* The career's hidden races on the map | Mods |
+| `GpsDistance` | `0` | *start* Distance under the GPS arrow | Mods |
+| `RaceAgain`, `RaceAgainCount` | `0`, `3` | *start* Race again, and races back at a time (1 to 8) | Career |
+| `Log` | `1` | Write `scripts/NFSU2FreeRoam.log` | Game > Free-roam log |
+| `Port`, `Peers`, `Discovery`, `NetThread` | the plugin's | The PC plugin's LAN settings; best left as they are | |
+
+Player messages, outruns with players, show-off, the drift angle meter, the 10 garage slots, unique parts after
+Caleb and pause Save are always on and have no key.
 
 ### Quality of life options
 
@@ -397,16 +564,49 @@ On top of the PC plugin, the Vita draws what the browser version's page does:
 
 #### Quick chat
 
-Press Triangle (`quick_chat_button`) in free roam: its menu opens under the Bank with the six phrases and Add friend,
-each after its button's glyph; Triangle again closes it. Press Up, Left, Right, Cross, Circle or Square to send one
-(by default Hey!, Thanks!, Race?, Follow me!, gg, Nice car!). It shows after your name on other players' screens, and
-in the chat log on the left of everyone's near you (yours too, as "You"). The phrases are nfsu2.xyz's list; pick them
-in Vita Settings > Social or as `Say1` to `Say6` in the ini. With `quick_chat_button=select` they are Select +
-Down, Left, Right, Cross, Circle, Square (Up stays Vita Settings).
+Press Triangle (`quick_chat_button`) in free roam: its menu opens under the Bank with four groups of phrases on the
+D-pad (on the face buttons instead when the chat button is a D-pad direction) and Add friend. Press a direction to open
+that group, then the same direction again to say its phrase (up, right, down, left); Circle (or L) goes back and
+Triangle again closes the menu. With `quick_chat_mode=hold` the menu is open only while the button is held. What you
+say shows after your name on other players' screens, and in the chat log on the left of everyone's near you (yours
+too, as "You").
+
+The sixteen phrases and the four groups' names are nfsu2.xyz's (the default layout is the browser's: groups hi, reply,
+drive and race). Pick them in Vita Settings > Social: Group picks which group the rows below edit, then Group name and
+the Up, Right, Down and Left phrases. They are kept in the ini as `QuickChatPhrases` (sixteen phrase numbers, group by
+group) and `QuickChatGroups` (four group names from hi, reply, thanks, nice, drive, meet, race, react, help and quote).
+The old `Say1` to `Say6` keys are no longer read.
+
+With `quick_chat_button=select` the menu is Select's chords instead: Select + Down, Left, Right, Cross, Circle or
+Square says the first six phrases (the first group and two of the second), Select + R is Add friend, and Up stays
+Vita Settings.
 
 Select with the menu open types a message on the Vita keyboard. nfsu2.xyz delivers typed messages to friends only
 (claimed names, as in the browser version): it answers the friend whose message came last (within 2 minutes), else
-the menu asks which friend first. Friends' messages show in the chat log on the left, gold, with their name.
+the menu asks "Message who?" with four friends on the directions. Friends' messages show in the chat log on the left,
+gold, with their name, and in the phone's Inbox.
+
+### The phone: Friends, Nearby, Races and Tracks
+
+The game's own SMS screen (the Cingular phone: Read SMS on the D-pad, or the touch screen's SMS) has pages of ours
+before Inbox, Game Tips, Special Events, Rachel and Unlocks; L and R (or the D-pad's left and right) move between
+them, and it opens on the page it was on last. Each row has a status dot in place of the envelope: green here, amber
+in a lobby, grey in the menus or full, a grey ring not here.
+
+- **Friends:** your friends list on the server (here or not), then crew-mates here.
+- **Nearby:** the players in free roam with you.
+- **Races:** the open race lobbies. Triangle hosts a lobby at the race start you are at.
+- On a player or lobby, **Cross** joins that race lobby from wherever you are and the phone closes; **Triangle**
+  invites the player to the lobby you host (their invite shows on their Friends row for Cross); **Square** is More:
+  Go to (your car behind theirs), Message, Remove friend and Block.
+- **Inbox** also lists friends' messages after the game's own: Cross replies on the Vita keyboard, Square deletes.
+- **Tracks** (career free roam, even with free roam with others off): Cross on a row loads free roam on that race
+  track's own map (drag strips, drift arenas, Street X tracks and speedways), or back to the city where the car left,
+  once the phone is closed. A trip goes only while you drive alone: not in the prologue, an outrun, a lobby or a timed
+  task. On a track's map the World Map stays shut, no tuners come for outruns, a pause menu Save loads back in the city,
+  and free roam with others meets the players at the same spot only.
+
+The pages of players and lobbies need free roam with others on.
 
 ### Races with other players
 
@@ -439,21 +639,33 @@ the others have a row in Vita Settings > Free Roam extras and a key in the ini:
 - **Outruns with players:** stay close to another player and the outrun icon comes up; Engage challenges
   them to the game's own outrun, or to a drift battle when your drift mode is on.
 - **Drift mode** (hold D-pad Right, `drift_button`): free roam scores your drifts. The score uses the drift event's
-  own font, colours and place under the rear view mirror, with Best, multiplier and Total in a box under the Bank; in
-  a drift battle a second box shows the time and both players' points.
+  own font, colours and place under the rear view mirror, with Best, multiplier, Total and the drift angle in a box
+  under the Bank; in a drift battle a second box shows the time and both players' points.
 - **Horn** (`Horn`): the red button on screen or a bound button; the players near you hear it, in one of nine sounds.
 - **Other players' car sounds** (`CarSounds`): their engines, nitrous and hydraulics, with the game's own sounds.
 - **Show-off:** Select + L with the car standing opens the hood, the trunk, the doors; players near you
   see it.
 - **Blocked players** (`Blocked`): names you and they never see each other in free roam.
 
-### Stance and Hood off
+### Stance, Hood off and car looks
 
-Customize's Body Shop has a **Stance** entry after Rims (`Stance = 1` in the ini, or Vita Settings > Mods): front and
-rear camber, front and rear offset and tire width, for each car of its own, as Archie's Stance Mod does on nfsu2.xyz.
-The car in the main menu is drawn with its stance too. The same page has **Hood**: Removed takes the car's hood off
-and shows its engine, in races, free roam and the menus; your hood part stays yours. Both are kept per car in the
-profile's `MODPARTS.DAT`, as the browser version keeps them, and players near you in free roam see them.
+Customize's Body Shop has a **Stance** entry after Rims (`Stance = 1` in the ini, or Vita Settings > Mods; moving any
+row turns it on). Its page, for the car you drive:
+
+- **Front and rear camber, front and rear offset, tire width**, as Archie's Stance Mod does on nfsu2.xyz.
+- **Front and rear ride height:** how low or high the body sits;
+  the body tilts when they differ.
+- **Wing:** Removed takes the car's spoiler off; your spoiler part stays yours.
+- **Hood:** Removed takes the car's hood off and shows its engine, in races, free roam and the menus; your hood part
+  stays yours.
+- **License plate** (ini `Plate`): up to 8 capitals and digits on your plate, the same on every car, on your car at
+  once; empty is the game's own.
+- **Corolla stickers** (ini `CorollaStickers`, shown only while you drive a Corolla): Off takes the GT-S stripe and
+  TWIN CAM 16 stickers off every Corolla you see, from the next time it loads; the badges stay. Only on your screen.
+
+Stance, ride height, wing and hood are kept per car in the profile's `MODPARTS.DAT`, as the browser version keeps
+them. The car in the main menu is drawn with them too; the car lots show the dealer's cars without them. Players near
+you in free roam see your stance, ride height, wing, hood and plate.
 
 ### Status and limits
 
@@ -463,10 +675,45 @@ players' cars still cost a short dip when they load in. Still rough:
 - Hosting needs `server.dll`, `server.cfg` and a block of free memory set aside early; after a long session it can
   be unavailable until the game restarts.
 - Stance, Hood off and the free-roam extras are new and only lightly tested on hardware.
+- The nfsu2.xyz features added in test33 to test42 (phone pages, career, map and HUD, car looks, vinyls, mod packs,
+  data folder) are the newest. The 10 garage slots are confirmed working; Race again, same weather, car meets, unique
+  parts after Caleb and Art Factory 28 to 34 are not yet tried on hardware. The **Tested** column of the
+  [Feature reference](#feature-reference) has each one.
 
 With `log_info=on` the link logs its steps with a `revived:` prefix (`ws2_32:` in `direct` mode), which helps when reporting
 a problem. In `direct` mode, the race link uses UDP port 3658, which the Vita also uses for ad hoc play; if binding it
 fails, the log says so.
+
+## Career
+
+nfsu2.xyz's career changes, always on unless a setting is named:
+
+- **10 garage slots:** the career's car select has slots 6 to 10 after the game's 5; slots open two per stage instead
+  of one. Slots 6 to 10 are saved beside the profile as `save/NFS Underground 2/<profile>/GARAGE.DAT` (the browser's
+  file); the profile itself stays a stock one.
+- **Trade Car:** on the garage's car select with 2 cars or more, Square (Trade Car) asks the game's own question and
+  sells the car for 80 % of the money spent on it. Slot 1 always keeps a car.
+- **Save in the pause menu:** career free roam's pause menu has Save after Return to Explore Mode, which saves with the
+  car's place kept. Greyed out with no profile, in the prologue, in a free roam race lobby and while a save runs.
+- **Unique parts after Caleb:** once Caleb is beaten, the unique visual parts (the wide body kits and the other outrun
+  rewards) are in every career car's shops.
+- **Race again** (Vita Settings > Career, off at first; ini `RaceAgain`): races you won in the career's finished stages
+  come back on the map, `RaceAgainCount` at a time (1 to 8, 3 by default), a new pick after each race, and winning one
+  pays its prize again. A replay skips the race's after-movie. No on a won race's card keeps it won. Untested on
+  hardware so far.
+- **Tracks:** see [The phone](#the-phone-friends-nearby-races-and-tracks).
+
+## Map and HUD
+
+- **Show hidden races** (Vita Settings > Mods; ini `HiddenRaces`, read at start-up): the career's 33 hidden races on
+  the map like the others, as MaxHwoy's Show Hidden Races mod on nfsu2.xyz.
+- **GPS distance** (Vita Settings > Mods; ini `GpsDistance`, read at start-up): the distance to the GPS destination
+  under the GPS arrow, in your Speedometer Units, as roman01la's GPS Distance on nfsu2.xyz.
+- **Same weather:** in free roam with others, the rain follows the clock (UTC), so every player near you has the same
+  weather. Solo, races, the Dyno Shop and LAN keep the game's own.
+- **Bank and top-left box:** in career free roam the Bank shows for a while after money changes, at the start and after
+  a menu; the top-left D-pad box shows only with a message, a marker, a door or an outrun's tuner, as on nfsu2.xyz.
+- **Chat log:** on the left, starting below the D-pad's arrow.
 
 ## Mods
 
@@ -488,6 +735,28 @@ Mods go in the same places as on the PC, so a PC mod's files and settings drop i
 the game folder's `scripts` folder with the PC mod's own file names and keys (`scripts/NFSU2FreeRoam.ini`,
 `scripts/NFSU2ExtraOptionsSettings.ini`), and asset files over the matching paths in the game folder. The Vita cannot
 run `.asi` plugins; the mods above are built into the port and only read their settings files.
+
+### Vinyls
+
+- **Hidden vinyl category:** the vinyl shop (Customize and the career's Graphics shops, Paint > Vinyls) lists the game's
+  hidden category after Sponsor, for the cars that have any. With Extra Options' `ShowSpecialVinyls` there is still one
+  Special category, not two.
+- **Art Factory 28 to 34:** the Japanese release's Art Factory designs join the Art Factory category after 27, on every
+  car, once nfsu2.xyz-style vinyl packs are in `VINYLPACKS/CARS/<car>/VINYLS.BIN` in the game folder (made with
+  nfsu2-web's `tools/vinylpacks.py` from a PC mod with those vinyls; neither is part of this repository). Without the
+  packs nothing is added. Untested on hardware.
+
+### Mod packs
+
+nfsu2.xyz's mod packs work as in the browser: a file in `MODPACKS/<mod>/<game path>` or `VINYLPACKS/<game path>` in
+the game folder (a VPAK: a header, the changed head and tail of a game file, and the game file's own size) is read in
+place of that game file, with the unchanged middle taken from your own copy. A pack whose game file has a different
+size is ignored. The packs are scanned once at start-up.
+
+- **Open construction tunnel** (roman01la's, a download on nfsu2.xyz's Mods page for the PC game): copy its
+  `MODPACKS/TUNNEL` folder to `ux0:data/NFSU2REVD/MODPACKS/TUNNEL`. The tunnel is open in free roam; races load the
+  game's own city (an extra Loading between free roam and a city race). Its PC plugin's other changes (ends by career
+  stage, the reset key) are not on the Vita.
 
 ### Other PC mods
 
@@ -618,6 +887,31 @@ and the option above is only its default. The first lines of the log say which k
 
 With `DEV_TOOLS=OFF` the settings of those diagnostics (`hitch_log`, `dev_mixer_stats`, `scene_log`, `scene_log_frames`, `offload_count`, `d3d_record_test`,
 `benchmark_seconds`, `benchmark_window`, `benchmark_frames`, `benchmark_exit`, `boot_drive`, `boot_drive_seed`) are ignored.
+
+## Changelog by test build
+
+Test builds of this fork, newest first, as built from this repository (the VPKs are not published). Each entry is
+what changed since the one before.
+
+| Build | What changed |
+|-------|--------------|
+| test42 | Game folder is `ux0:data/NFSU2REVD/` (the first of `NFSU2REVD`, `NeedForSpeedUnderground2`, `NFSU2` holding `SPEED2.EXE`); free roam's ini and log follow it. Same code as `main` at this README |
+| test41 | Race again (Vita Settings > Career) |
+| test40 | Free roam: other players' cars use simpler models sooner; lobby races timed on their own frame part |
+| test39 | Fewer frame dips: stance log lines once per car, the free roam log written on its own thread, show-off animations loaded apart from a car's heavy step; one Special vinyl category |
+| test38 | Fix for test37's crash at boot (mod packs scan) |
+| test37 | Hidden vinyl category, chat log lower, Bank and top-left box only when needed, mod packs (`MODPACKS`, `VINYLPACKS`), Art Factory 28 to 34, open tunnel in free roam only, Corolla stickers row, phone Tracks page |
+| test36 | Garage fixes (shop buys from slots 6 to 10, `GARAGE.DAT` written reliably), pause Save icon; car lots without stance; player messages, outruns, show-off, drift angle and garage slots always on |
+| test35 | 10 garage slots and Trade Car |
+| test34 | Quick chat with sixteen phrases in four groups, same weather, front and rear ride height, phone Join, Invite, Host and More, friends' messages in the Inbox, unique parts after Caleb, Save in the pause menu |
+| test33 | Show hidden races, GPS distance, license plates (yours and friends'), drift angle meter, phone Friends, Nearby and Races pages |
+| test32 | Upstream v0.9.4 (NFSU2 Unlimiter, mod folder overlay, half-size motion blur, light trails) with test31 |
+| test31 | Press and Hold actions sharing one button, race rings keep the race's own ring, front-end stance and hood fix, horn button nearer the N2O meter, Ride height and Wing rows |
+| test30 | Upstream v0.9.3 with Hood off, the round horn button, quick chat under the Bank, chat log and typed messages, Hold/Press on the game's own rows, EU car stand-ins |
+| test29 | Quick chat and the top message line restyled |
+| test27, test28 | Upstream v0.9.1: every control setting on the game's Controls screens, Horn/Drift/Quick Chat bound by pressing a button, Sticks screen |
+| test26 | Title ID `NFSU2REVD` (was `NFSU2VITA`) |
+| test11 to test25 | Free roam, races and hosting from free roam, free roam extras, stance, drift HUD, lobby controls, Vita Settings pages, crash reports |
 
 ## Credits
 
