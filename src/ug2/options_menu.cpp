@@ -29,6 +29,7 @@ extern "C" void plates_reload(void);
 extern "C" void roam_host_opt_set(const char* key, const char* value);   // roam_vita.cpp: an .ini row read live
 extern "C" int stance_menu_get(const char* key, char* out, int n);
 extern "C" void stance_menu_set(const char* key, const char* value);
+extern "C" int stance_driven_named(const char* name);   // stance_vita.c: the car we drive is of that car type
 // quick chat's library (the numbers are nfsu2.xyz's wire numbers), its categories and the groups' names
 #include "../lib/winapi/revived/roam/phrases.h"
 
@@ -217,7 +218,8 @@ const Item StanceShop[] = {
     // our license plate (plates_vita.c): one for every car, as nfsu2.xyz's; on your car at once, and friends see it
     { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
       "Up to 8 letters and digits on your plate, the same on every car. Players near you in free roam see it." },
-    // the Corolla's factory stickers (corolla_vita.c), as nfsu2.xyz's Decals entry; every Corolla on your screen
+    // the Corolla's factory stickers (corolla_vita.c), as nfsu2.xyz's Decals entry; every Corolla on your screen.
+    // Last on the page: itemCount leaves it out when the car we drive is not a Corolla
     { "Corolla stickers", Ini, "CorollaStickers", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "Off takes the Corolla's GT-S stripe and TWIN CAM 16 stickers off; its Toyota, Corolla and GT-S badges stay. "
       "Every Corolla you see, from the next time it loads. Only on your screen." },
@@ -1211,6 +1213,9 @@ const char* groupTitle(int g)
 
 int itemCount(int g)
 {
+    // the Stance page's last row, Corolla stickers, only for a Corolla (stance_vita.c)
+    if (g == StancePage && !stance_driven_named("COROLLA"))
+        return Pages[g].count - 1;
     return Pages[g].count;
 }
 

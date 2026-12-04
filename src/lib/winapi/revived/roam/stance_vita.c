@@ -392,6 +392,19 @@ static const StanceV *fe_car(uint32_t ride){
     return v;
 }
 
+/* options_menu.cpp (the Car Shop's Stance page): the car we drive is of the car type named `name` (CarTypeInfo +0, as
+ * "COROLLA"): 1, else 0 (no car) */
+int stance_driven_named(const char *name){
+    uint32_t r = record(driven()), types = MR32(G_CARTYPES);
+    if (!r || !types) return 0;
+    for (uint32_t i = 0; i < 64u; i++){
+        uint32_t ti = types + i * 0x890u;
+        if (!guest_ok(ti, 0x10u)) break;
+        if (!strncasecmp((const char *)(nfsu2_guest_base + ti), name, 16)) return record_is_type(r, i);
+    }
+    return 0;
+}
+
 /* plates_vita.c: the front end's car (its ride) is of the type of the car we drive (the garage, the shops show it) */
 int plates_fe_car_ours(uint32_t ride){
     return guest_ok(ride, 4u) && !car_lot_up() && record_is_type(record(driven()), MR32(ride));
