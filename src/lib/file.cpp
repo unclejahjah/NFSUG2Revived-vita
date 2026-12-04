@@ -685,9 +685,13 @@ static void scanPacks(const std::string& folder, const std::string& relative, in
 
 static const Splice* findSplice(const std::string& relative)
 {
-    static std::once_flag s_scanned;
-    std::call_once(s_scanned, []
+    // once (std::call_once throws std::system_error on the Vita: its once mutex is not there, test37's boot crash)
+    static std::mutex s_scanLock;
+    static bool s_scanned = false;
+    std::lock_guard<std::mutex> scanLock(s_scanLock);
+    if (!s_scanned)
     {
+        s_scanned = true;
         // MODPACKS/<mod>/<game path>: the mod's folder name is not part of the game path.
         DIR* mods = opendir((s_dataDirectory + "MODPACKS").c_str());
         while (mods)
@@ -702,7 +706,7 @@ static const Splice* findSplice(const std::string& relative)
         if (mods)
             closedir(mods);
         scanPacks(s_dataDirectory + "VINYLPACKS", "", 0);
-    });
+    }
     if (s_splices.empty())
         return nullptr;
     const std::map<std::string, Splice>::iterator found = s_splices.find(relative);
