@@ -6089,7 +6089,7 @@ static int qc_panel(CPU *c, uint32_t pkg){
 int roam_host_chat_log(char (*names)[24], char (*texts)[124], int *kinds, int max);
 #define CL_X            28.f          /* the lobby panel's and drift mode's left column */
 #define CL_W            220.f
-#define CL_TOP          150.f         /* under the D-pad and the envelope (they end at about 140) */
+#define CL_TOP          166.f         /* clear of the D-pad's down arrow, which reaches about 155 (Vita test36) */
 #define CL_ROW          15.f
 #define CL_PAD          4.f
 #define CL_SC           0.76f
