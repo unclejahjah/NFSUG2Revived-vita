@@ -10631,6 +10631,28 @@ static void world_changed(CPU *c, uint32_t w){
     g_world_seen = w;
 }
 
+/* the session's room for the room base: on a race track's map (the page's Tracks, travel.c) its players meet in a room
+ * of their own, base with the spot's key mixed in; the page counts them by the same hash (web/src/app/tracks.ts
+ * trackRoom) */
+static uint32_t room_at(uint32_t base){
+    uint32_t k = rh_travel_room(), r = base ^ k * 0x9E3779B1u;
+    return !k ? base : r ? r : 1u;
+}
+/* The car went to a race track's map or came back to the city (travel.c): the session leaves the room it was in and
+ * the hub links it in the other at its next HELLO, as for a change of room */
+static void track_follow(void){
+    uint32_t want = room_at(g_room_base);
+    if (want == g_s.conf.room) return;
+    roam_plat_lock();
+    int left = rc_set_room(&g_s, want);
+    if (g_c2.on) rc_set_room(&g_c2.s, want);
+#ifndef ROAM_HOST_WIN
+    g_alone_since = 0; g_alone_told = 0;
+#endif
+    roam_plat_unlock();
+    rlog("[roam] f=%ld %s: room %08x, %d friend(s) left with the other\n", rh_frame(),
+         rh_travel_room() ? "on a race track's map" : "back in the city", want, left);
+}
 #ifndef ROAM_HOST_WIN
 /* Solid cars switched while the game runs (the page's menu: roam_plat_solid).
  * Off: friends' cars lose their bodies at once, and the player's car is
@@ -10681,13 +10703,6 @@ static void crews_follow(void){
  * outrun, a race lobby or a race: the change waits until the player is back to driving alone in free roam, where
  * leaving everyone breaks nothing.  A name that reads as a slur is no room, as at the start. */
 static uint32_t g_room_gen;
-/* the session's room for the room base: on a race track's map (the page's Tracks, travel.c) its players meet in a room
- * of their own, base with the spot's key mixed in; the page counts them by the same hash (web/src/app/tracks.ts
- * trackRoom) */
-static uint32_t room_at(uint32_t base){
-    uint32_t k = rh_travel_room(), r = base ^ k * 0x9E3779B1u;
-    return !k ? base : r ? r : 1u;
-}
 static void room_follow(void){
     char name[64];
     uint32_t gen = roam_plat_room(name);
@@ -10711,19 +10726,6 @@ static void room_follow(void){
     snprintf(O.room, sizeof O.room, "%s", name);
     rlog("[roam] f=%ld room changed (the page): %08x -> %08x, %d friend(s) left with the old one\n", rh_frame(), was, h, left);
 }
-/* The car went to a race track's map or came back to the city (travel.c): the session leaves the room it was in and
- * the hub links it in the other at its next HELLO, as for a change of room */
-static void track_follow(void){
-    uint32_t want = room_at(g_room_base);
-    if (want == g_s.conf.room) return;
-    roam_plat_lock();
-    int left = rc_set_room(&g_s, want);
-    if (g_c2.on) rc_set_room(&g_c2.s, want);
-    g_alone_since = 0; g_alone_told = 0;
-    roam_plat_unlock();
-    rlog("[roam] f=%ld %s: room %08x, %d friend(s) left with the other\n", rh_frame(),
-         rh_travel_room() ? "on a race track's map" : "back in the city", want, left);
-}
 /* travel.c (a trip to a friend): where the player of name hash `name` (rc_room_hash of its name) drives in our room
  * now, its car as drawn: the place and heading, 1; 0 when no such player is linked with a place, or it is not in free
  * roam.  The game thread's (the views of this frame's step) */
@@ -10737,17 +10739,6 @@ int roam_game_friend_at(uint32_t name, float p[3], uint16_t *h){
         return 1;
     }
     return 0;
-}
-/* travel.c: no outrun, race lobby or race's trip of ours under way (a trip to another map leaves the players here) */
-int roam_game_alone(void){
-    if (g_racing) return 0;
-#if DUELS
-    if (g_du.st != DU_IDLE) return 0;
-#endif
-#if MPRACES
-    if (g_mp.st != MP_IDLE) return 0;
-#endif
-    return 1;
 }
 /* The player picked another name while the game runs (roam_plat_name: the operator took the old one away, and the
  * page asked for another): the HELLOs carry it from the next tick on (the hub and the friends take a new name), as
@@ -10767,6 +10758,17 @@ static void name_follow(void){
     rlog("[roam] f=%ld my name: %s (picked on the page)\n", rh_frame(), O.name);
 }
 #endif
+/* travel.c: no outrun, race lobby or race's trip of ours under way (a trip to another map leaves the players here) */
+int roam_game_alone(void){
+    if (g_racing) return 0;
+#if DUELS
+    if (g_du.st != DU_IDLE) return 0;
+#endif
+#if MPRACES
+    if (g_mp.st != MP_IDLE) return 0;
+#endif
+    return 1;
+}
 /* Engage does something of ours now (roam_game_engage: the touch controls' Start, beside the game's own markers and
  * outruns): a friend's outrun on the HUD to challenge or to take, a multiplayer-only race spot (an open race's
  * marker is the game's), a lobby to join, our lobby to start */
@@ -11109,9 +11111,9 @@ void roam_game_frame(CPU *c){
     solid_follow();
     crews_follow();
     room_follow();
-    track_follow();
     name_follow();
 #endif
+    track_follow();   /* (the Vita's too: the phone's Tracks, travel_vita.c) */
     g_step++;
     uint64_t t0 = rh_ns();
     g_phn = 0; g_ph_t = t0; g_ph_run = g_ph_run0 = roam_host_run_us();
