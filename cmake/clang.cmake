@@ -2,7 +2,7 @@
 # Sets NFSU_CLANG_FLAGS (runtime, main), NFSU_CLANG_GAME_FLAGS (generated code), NFSU_CLANG_LIGHT_FLAGS (nfsu.cpp),
 # NFSU_CLANG_SOURCES, NFSU_CLANG_LINK_FLAGS and NFSU_LLD_SCRIPT.
 #   NFSU_LTO=ON            ThinLTO over the generated code, the runtime and main.cpp (default)
-#   NFSU_PGO_GENERATE=ON   instrumented build: the game writes ux0:data/NeedForSpeedUnderground2/nfsu.profraw
+#   NFSU_PGO_GENERATE=ON   instrumented build: the game writes ux0:data/NFSU2REVD/nfsu.profraw
 #   NFSU_PGO_LIST=<file>   with NFSU_PGO_GENERATE: instrument only the functions and sources the file selects
 #                          (clang's -fprofile-list format); empty: everything
 #   NFSU_PGO_USE=<file>    optimise with an indexed profile (llvm-profdata merge)

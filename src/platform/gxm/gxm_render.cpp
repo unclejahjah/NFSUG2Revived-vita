@@ -2249,7 +2249,7 @@ void FrameRenderer::bakeOcclusion(const render::Frame& frame)
     sceGxmFinish(m_context);
     if (!m_bake)
     {
-        m_bake = fopen("ux0:data/NeedForSpeedUnderground2/visibility_bake.bin", "wb");
+        m_bake = fopen("ux0:data/NFSU2REVD/visibility_bake.bin", "wb");
         if (!m_bake)
         {
             logError("gxm: visibility bake: visibility_bake.bin not written");
@@ -2304,7 +2304,7 @@ void FrameRenderer::finishOcclusion(const render::Frame& frame, int label)
         return render::primitiveCount(d.state.primitive, d.count);
     };
     char path[96];
-    snprintf(path, sizeof(path), "ux0:data/NeedForSpeedUnderground2/occlusion_%d.csv", label);
+    snprintf(path, sizeof(path), "ux0:data/NFSU2REVD/occlusion_%d.csv", label);
     FILE* f = fopen(path, "w");
     if (f)
         fprintf(f, "scene,draw,width,height,vp,fp,alpha_test,prims,on_screen,samples,texture0,object\n");

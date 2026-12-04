@@ -8,6 +8,7 @@
 // link (revived_link.cpp) carries to the server's switch and its free-roam hub, so the Vita meets the players of
 // nfsu2.xyz. That needs network=revived.
 #include <freeroam.h>
+#include <game_folder.h>
 #include <careerxyz.h>
 #include <garage.h>
 #include <tripcover.h>
@@ -88,9 +89,13 @@ bool revived_link_ensure();
 namespace
 {
 
-const char* const GameFolder = "ux0:data/NeedForSpeedUnderground2";
-const char* const IniPath = "ux0:data/NeedForSpeedUnderground2/scripts/NFSU2FreeRoam.ini";
-const char* const LogPath = "ux0:data/NeedForSpeedUnderground2/scripts/NFSU2FreeRoam.log";
+// The game folder the port chose (game_folder.h: ux0:data/NFSU2REVD, or an older folder not yet moved).
+const std::string GameFolderPath = ug2::gameFolder();
+const std::string IniPathText = GameFolderPath + "/scripts/NFSU2FreeRoam.ini";
+const std::string LogPathText = GameFolderPath + "/scripts/NFSU2FreeRoam.log";
+const char* const GameFolder = GameFolderPath.c_str();
+const char* const IniPath = IniPathText.c_str();
+const char* const LogPath = LogPathText.c_str();
 
 // The PC plugin's settings (win/roam_asi/roam_asi.c OPTS): the environment name roam_game.c asks for, the .ini key.
 const struct { const char *name, *key, *def; } Opts[] = {

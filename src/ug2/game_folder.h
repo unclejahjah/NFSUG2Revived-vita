@@ -4,12 +4,14 @@
 #include <sys/stat.h>
 #include <string>
 
-// The game folder on the Vita: ux0:data/NeedForSpeedUnderground2, or the short ux0:data/NFSU2 (issue #26).
-// The launcher and the game both choose it, by the same rule.
+// The game folder on the Vita: ux0:data/NFSU2REVD, named after this port's title ID so it no longer shares
+// danos' NFSU2VITA folder. Folders of older builds still work until moved: ux0:data/NeedForSpeedUnderground2,
+// then the short ux0:data/NFSU2 (issue #26). The launcher and the game both choose it, by the same rule.
 
 namespace ug2 {
 
-const char LongFolderName[] = "NeedForSpeedUnderground2";
+const char FolderName[] = "NFSU2REVD";
+const char LongFolderName[] = "NeedForSpeedUnderground2";   // before NFSU2REVD, shared with danos' app
 const char ShortFolderName[] = "NFSU2";
 
 inline bool isFolder(const std::string& path)
@@ -18,11 +20,23 @@ inline bool isFolder(const std::string& path)
     return stat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
 }
 
-// The long folder if it exists, else an existing short one.
+// NFSU2REVD if it exists, else an existing older folder, else NFSU2REVD (made on first start).
 inline std::string findGameFolder(const std::string& root)
 {
-    const std::string full = root + "/" + LongFolderName, brief = root + "/" + ShortFolderName;
-    return !isFolder(full) && isFolder(brief) ? brief : full;
+    const std::string own = root + "/" + FolderName;
+    if (isFolder(own))
+        return own;
+    for (const char* older : { LongFolderName, ShortFolderName })
+        if (isFolder(root + "/" + older))
+            return root + "/" + older;
+    return own;
+}
+
+// True when the game runs from an older folder (not NFSU2REVD): the log says how to move it.
+inline bool isOldGameFolder(const std::string& folder)
+{
+    const size_t slash = folder.rfind('/');
+    return folder.compare(slash == std::string::npos ? 0 : slash + 1, std::string::npos, FolderName) != 0;
 }
 
 // The Vita's game folder, chosen once per process.

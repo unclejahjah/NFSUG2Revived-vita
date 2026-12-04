@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reads a PS Vita crash dump (ux0:data/psp2core-*.psp2dmp, gzip'd ELF core) or a crash report of the port
-(ux0:data/NeedForSpeedUnderground2/crashes/crash-*.txt) and prints what crashed.
+(ux0:data/NFSU2REVD/crashes/crash-*.txt) and prints what crashed.
 
     python3 tools/vita/crashdump.py psp2core-....psp2dmp [--elf build-vita/NFSU2VITA.elf] [--all]
     python3 tools/vita/crashdump.py crash-20261121-233122.txt --elf build-vita/NFSU2VITA.elf

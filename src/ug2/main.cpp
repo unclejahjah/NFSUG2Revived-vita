@@ -90,7 +90,7 @@ static void bootMark(const char* path)
 }
 __attribute__((constructor(101))) static void bootProbeFirst()
 {
-    bootMark("ux0:data/NeedForSpeedUnderground2/probe_static.txt");
+    bootMark("ux0:data/NFSU2REVD/probe_static.txt");
 }
 #endif
 
@@ -246,10 +246,10 @@ int main(int argc, char** argv)
 {
 #ifdef __vita__
 #ifdef NFSU_BOOT_PROBE
-    bootMark("ux0:data/NeedForSpeedUnderground2/probe_main.txt");
+    bootMark("ux0:data/NFSU2REVD/probe_main.txt");
 #endif
     // A shader compile request (tools/shadercomp/vita_compile.py) runs instead of the game.
-    if (shadercomp::runIfRequested("ux0:data/NeedForSpeedUnderground2/shaders"))
+    if (shadercomp::runIfRequested((ug2::gameFolder() + "/shaders").c_str()))
         sceKernelExitProcess(0);
     // The highest clocks an app may set itself; never lower ones a clock plugin already set (500 MHz and the like).
     if (scePowerGetArmClockFrequency() < 444)
@@ -270,6 +270,11 @@ int main(int argc, char** argv)
     pf::crash::install();
 #endif
     pf::logInfo("NeedForSpeedUnderground2 %s starting: game folder %s, data folder %s", NFSU_VERSION, f.game.c_str(), f.data.c_str());
+#ifdef __vita__
+    if (ug2::isOldGameFolder(f.game))
+        pf::logError("game folder %s is the old name (shared with danos' NFSU2VITA app): rename it to ux0:data/%s "
+                     "with VitaShell, or copy it there to keep the other app working", f.game.c_str(), ug2::FolderName);
+#endif
 #ifdef __vita__
     pf::logInfo("clocks: arm %d MHz, bus %d MHz, gpu %d MHz, xbar %d MHz", scePowerGetArmClockFrequency(),
                 scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());

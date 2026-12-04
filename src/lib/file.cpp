@@ -29,8 +29,8 @@ namespace win32
 
 // Guest current directory: "X:\" plus components, always ending in a backslash.
 static std::string s_currentDirectory = "C:\\";
-static std::string s_dataDirectory = "ux0:data/NeedForSpeedUnderground2/";
-static std::string s_cdDirectory = "ux0:data/NeedForSpeedUnderground2/";
+static std::string s_dataDirectory = "ux0:data/NFSU2REVD/";
+static std::string s_cdDirectory = "ux0:data/NFSU2REVD/";
 
 // A file the guest sees as existing and empty, with no host file.
 static const int EmptyFile = -2;

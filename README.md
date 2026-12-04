@@ -53,20 +53,31 @@ The port sets the Vita's CPU and GPU clocks itself, so the game runs without an 
    folder (see [Build](#build)).
 2. Copy `NFSU2VITA.vpk` to the Vita and install it with VitaShell.
 3. On your computer, open the game folder (the one with `SPEED2.EXE`) and copy **everything inside it**, every file
-   and folder including `MOVIES`, to `ux0:data/NeedForSpeedUnderground2/` (VitaShell's FTP or USB mode works).
-   `SPEED2.EXE` must end up at `ux0:data/NeedForSpeedUnderground2/SPEED2.EXE`, not in a subfolder.
-   The shorter `ux0:data/NFSU2/` works too; it is used only when `ux0:data/NeedForSpeedUnderground2/` does not exist.
-   The paths below are for the long name.
+   and folder including `MOVIES`, to `ux0:data/NFSU2REVD/` (VitaShell's FTP or USB mode works).
+   `SPEED2.EXE` must end up at `ux0:data/NFSU2REVD/SPEED2.EXE`, not in a subfolder.
+   The folder is named after the app's title ID, so it is not shared with danos' `NFSU2VITA` port. A folder of an
+   older build, `ux0:data/NeedForSpeedUnderground2/` (or the short `ux0:data/NFSU2/`), is still used when
+   `ux0:data/NFSU2REVD/` does not exist; see [Moving from the old folder](#moving-from-the-old-folder).
 4. Start the game from the home screen.
 
-If the game closes right away, `ux0:data/NeedForSpeedUnderground2/NeedForSpeedUnderground2.log` says what is missing.
+If the game closes right away, `ux0:data/NFSU2REVD/NeedForSpeedUnderground2.log` says what is missing.
 
-Your career is saved in `ux0:data/NeedForSpeedUnderground2/save/`. Copy that folder to back it up.
+Your career is saved in `ux0:data/NFSU2REVD/save/`. Copy that folder to back it up.
 
 The app's title ID is `NFSU2REVD` (it installs to `ux0:app/NFSU2REVD`). Builds before 0.9.0 used `NFSU2VITA`, so
-they install as a separate app: both share the game folder above, with its saves and settings, so nothing needs
-copying. Delete the old `NFSU2VITA` app in VitaShell once the new one works, and move any per-game plugin entries
-(a `*NFSU2VITA` section in `ur0:tai/config.txt`, a PSVshell profile) over to `NFSU2REVD`.
+they install as a separate app. Delete the old `NFSU2VITA` app in VitaShell once the new one works, and move any
+per-game plugin entries (a `*NFSU2VITA` section in `ur0:tai/config.txt`, a PSVshell profile) over to `NFSU2REVD`.
+
+### Moving from the old folder
+
+Builds before the folder rename kept the game in `ux0:data/NeedForSpeedUnderground2/`, the same folder as danos'
+`NFSU2VITA` port. The game still starts from it while `ux0:data/NFSU2REVD/` is missing, and its log then says so.
+To move over, in VitaShell:
+
+- **Only this port installed:** rename `ux0:data/NeedForSpeedUnderground2` to `NFSU2REVD` (Triangle, Rename).
+  Saves, settings, mods and the free roam `.ini` all move with it, and nothing is copied.
+- **Keeping danos' port too:** copy the folder and rename the copy to `NFSU2REVD` (it needs as much free space
+  again, about 2.7 GB). From then on each app has its own saves and settings.
 
 ### Icon and LiveArea images
 
@@ -91,10 +102,10 @@ Save files from the PC game work. On the PC each profile is a folder named after
 `%LocalAppData%\NFS Underground 2\`. Copy that folder, with the file inside it, to
 
 ```
-ux0:data/NeedForSpeedUnderground2/save/NFS Underground 2/<profile name>/
+ux0:data/NFSU2REVD/save/NFS Underground 2/<profile name>/
 ```
 
-so a profile called `Player` ends up as `ux0:data/NeedForSpeedUnderground2/save/NFS Underground 2/Player/Player`. 
+so a profile called `Player` ends up as `ux0:data/NFSU2REVD/save/NFS Underground 2/Player/Player`. 
 
 ### Movies
 
@@ -174,7 +185,7 @@ holding Select does that for the whole tab.
 A switch shows On only when the game will run it: the settings file has it on and the files it needs are there. With
 files missing it shows Off, whatever the settings file says, and the file is left as it is.
 
-The settings files are under the game folder, `ux0:data/NeedForSpeedUnderground2/`, and can be edited by hand.
+The settings files are under the game folder, `ux0:data/NFSU2REVD/`, and can be edited by hand.
 
 The same settings are also in the game, in the pages they belong with (each takes effect at the next start):
 Vita Settings > Game (starting cash, unlock all things, any track in any mode, minimum and maximum laps, percent on
@@ -189,7 +200,7 @@ Content), and Options > Controls (hidden camera modes). Vanilla removes the key 
 | NFSU/NFSU2 Visual Reputation Remover 1.1 by thelink2012: Visual Rating Removal | `scripts/NFSU2VitaNoVisualRep.ini`, `RemoveVisualRep = 1` in `[NFSU2]`; the mod has no settings file, so the port's own | nothing more |
 
 To install without the launcher's download, put the zip in `mods/downloads/` in the game folder
-(`ux0:data/NeedForSpeedUnderground2/mods/downloads/`, or `ux0:data/NFSU2/mods/downloads/`) and switch the mod on. Make the
+(`ux0:data/NFSU2REVD/mods/downloads/`) and switch the mod on. Make the
 folder yourself; the launcher only reads it and never changes or deletes anything there. The zip must be the MediaFire
 one (nfsmods.xyz's own zips hold only a link), under its exact name, upper or lower case:
 
@@ -229,7 +240,7 @@ changes, as on the PC: no tire mask, and LOD A brakes in the game world.
 Headlights can be bound in Options > Controls > Customize: each press switches the lights off, to low beam and to high
 beam. It is on D-pad down in Control Types 2 to 4; Type 1 has none by default.
 
-The first time the game starts it writes a settings file, `ux0:data/NeedForSpeedUnderground2/NeedForSpeedUnderground2.cfg`.
+The first time the game starts it writes a settings file, `ux0:data/NFSU2REVD/NeedForSpeedUnderground2.cfg`.
 Every setting in it is listed at its default behind a `#`. To change one, remove the `#` at the start of its line,
 edit the value and start the game again, for example:
 
@@ -339,7 +350,7 @@ keyboard) to the one you use in the browser. Without it a claimed name gets an e
 **Free roam with other players** (NFSU2 Revived's free-roam mod) installs the way the PC mod does. On PC it is
 `NFSU2FreeRoam.asi` and `NFSU2FreeRoam.ini` in the game's `scripts` folder; on the Vita the code is built in, so only
 the settings file goes there: copy [`extras/scripts/NFSU2FreeRoam.ini`](extras/scripts/NFSU2FreeRoam.ini) to
-`ux0:data/NeedForSpeedUnderground2/scripts/NFSU2FreeRoam.ini`. It has the PC plugin's settings (`Enable`, `Name`,
+`ux0:data/NFSU2REVD/scripts/NFSU2FreeRoam.ini`. It has the PC plugin's settings (`Enable`, `Name`,
 `Room`, `Crew`, `CrewColours`, `Collide`, ...) and writes `scripts/NFSU2FreeRoam.log`. The game side is the PC
 plugin's (runtime/roam_game.c built as for Windows), run from the same place in the game's main loop; the cars of the
 players near you come from the Revived server's free-roam hub, so this needs `network=revived`. Without the file, or
@@ -392,7 +403,7 @@ fails, the log says so.
 
 The European Vauxhall/Opel Corsa and Peugeot 106 can be listed in the US game (car lot, customisation and
 opponents), as Extra Options' Unlock Regional Cars does on the PC. It works the same way: put the mod's settings file,
-`scripts/NFSU2ExtraOptionsSettings.ini`, in the game folder (`ux0:data/NeedForSpeedUnderground2/`) with
+`scripts/NFSU2ExtraOptionsSettings.ini`, in the game folder (`ux0:data/NFSU2REVD/`) with
 `UnlockRegionalCars = 1` in its `[Gameplay]` section, and copy the `CARS/CORSA` and `CARS/PEUGOT106` folders (each with
 `GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN` and `PARTS_ANIMATIONS.bin`, the files every racing car has) from a
 European PC copy of the game. As on the PC, a settings file without the key or its section counts as on. Without the
