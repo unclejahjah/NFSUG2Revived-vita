@@ -13,6 +13,7 @@
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <map>
@@ -617,6 +618,182 @@ void File::prewarm(const char* guestPath)
 #endif
 }
 
+// --- mod packs: game files a mod changes, without changing them -----------------------------------------------------
+// nfsu2.xyz's pack format (nfsu2-web tools/vinylpacks.py, runtime/fileio.c; the Open Construction Tunnel's PC zip):
+// MODPACKS/<mod>/<game path> and VINYLPACKS/<game path> in the data folder, each a 32-byte header ('VPAK', version 1,
+// the game file's size, cut, head size, tail size, 0, 0), the head, the tail. The game reads head + the game file from
+// cut to its end + tail; a pack whose game file has another size is not used.
+struct Splice
+{
+    std::string pack;           // host path
+    x86::reg32 base = 0, cut = 0, head = 0, tail = 0;
+    int fd = -1;                // the pack, opened once; s_spliceLock
+    int state = 0;              // 0 the game file's size not checked yet, 1 it fits, -1 it does not
+    x86::reg32 size() const { return head + (base - cut) + tail; }
+};
+static std::map<std::string, Splice> s_splices;     // relative path, lower case
+static std::mutex s_spliceLock;
+
+static void scanPacks(const std::string& folder, const std::string& relative, int depth)
+{
+    DIR* dir = opendir(folder.c_str());
+    if (!dir)
+        return;
+    while (struct dirent* entry = readdir(dir))
+    {
+        const std::string name = entry->d_name;
+        if (name == "." || name == "..")
+            continue;
+        const std::string host = folder + "/" + name;
+        std::string lower = relative.empty() ? name : relative + "/" + name;
+        for (char& c : lower)
+            c = char(tolower(c));
+        struct stat info;
+        if (stat(host.c_str(), &info) != 0)
+            continue;
+        if (S_ISDIR(info.st_mode))
+        {
+            if (depth < 6)
+                scanPacks(host, lower, depth + 1);
+            continue;
+        }
+        x86::reg32 h[8] = {};
+        FILE* f = fopen(host.c_str(), "rb");
+        const bool read = f && fread(h, 4, 8, f) == 8;
+        if (f)
+            fclose(f);
+        Splice splice;
+        splice.pack = host;
+        splice.base = h[2]; splice.cut = h[3]; splice.head = h[4]; splice.tail = h[5];
+        if (!read || memcmp(h, "VPAK", 4) != 0 || h[1] != 1 || h[6] || h[7] || splice.cut > splice.base
+            || off_t(32) + splice.head + splice.tail != info.st_size)
+        {
+            pf::logError("mod pack %s: not a pack this port reads, not used", host.c_str());
+            continue;
+        }
+        if (!s_splices.emplace(lower, splice).second)
+        {
+            pf::logError("mod pack %s: another pack changes %s already, not used", host.c_str(), lower.c_str());
+            continue;
+        }
+        pf::logInfo("mod pack: %s from %s (head %u, the game's from %u of %u, tail %u)", lower.c_str(), host.c_str(),
+                    unsigned(splice.head), unsigned(splice.cut), unsigned(splice.base), unsigned(splice.tail));
+    }
+    closedir(dir);
+}
+
+static const Splice* findSplice(const std::string& relative)
+{
+    static std::once_flag s_scanned;
+    std::call_once(s_scanned, []
+    {
+        // MODPACKS/<mod>/<game path>: the mod's folder name is not part of the game path.
+        DIR* mods = opendir((s_dataDirectory + "MODPACKS").c_str());
+        while (mods)
+        {
+            struct dirent* entry = readdir(mods);
+            if (!entry)
+                break;
+            const std::string name = entry->d_name;
+            if (name != "." && name != "..")
+                scanPacks(s_dataDirectory + "MODPACKS/" + name, "", 0);
+        }
+        if (mods)
+            closedir(mods);
+        scanPacks(s_dataDirectory + "VINYLPACKS", "", 0);
+    });
+    if (s_splices.empty())
+        return nullptr;
+    const std::map<std::string, Splice>::iterator found = s_splices.find(relative);
+    return found == s_splices.end() ? nullptr : &found->second;
+}
+
+// Whether any pack is there for the game's files under this prefix (lower case), e.g. "cars/": vinylpacks.
+extern "C" int file_has_packs(const char* prefix)
+{
+    findSplice("");
+    for (const auto& entry : s_splices)
+        if (entry.first.compare(0, strlen(prefix), prefix) == 0)
+            return 1;
+    return 0;
+}
+
+void File::attachSplice(const char* guestPath)
+{
+    if (m_file < 0 || m_save)
+        return;
+    char drive = 0;
+    const std::string relative = guestRelative(guestPath, &drive);
+    const Splice* found = drive == 'D' ? nullptr : findSplice(relative);
+    if (!found)
+        return;
+    Splice* splice = const_cast<Splice*>(found);
+    {
+        std::lock_guard<std::mutex> lock(s_spliceLock);
+        if (splice->state == 0)
+        {
+            struct stat info;
+            const bool fits = fstat(m_file, &info) == 0 && info.st_size == off_t(splice->base);
+            if (fits && splice->fd < 0)
+                splice->fd = open(splice->pack.c_str(), O_RDONLY, 0);
+            splice->state = fits && splice->fd >= 0 ? 1 : -1;
+            if (splice->state < 0)
+                pf::logError("mod pack %s: for a game file of %u bytes, %s has %lld: not used", splice->pack.c_str(),
+                             unsigned(splice->base), relative.c_str(), fits ? -1LL : (long long)info.st_size);
+            else
+                pf::logInfo("mod pack: %s is %u bytes with %s", relative.c_str(), unsigned(splice->size()),
+                            splice->pack.c_str());
+        }
+        if (splice->state < 0)
+            return;
+    }
+    m_splice = splice;
+    m_sizeKnown = true;
+    m_size = splice->size();
+}
+
+x86::reg32 File::readSplice(void* buffer, x86::reg32 max, x86::reg32* totalRead)
+{
+    const Splice& s = *m_splice;
+    const off_t start = m_position, mid = off_t(s.head), rest = mid + off_t(s.base - s.cut), end = rest + off_t(s.tail);
+    char* bytes = static_cast<char*>(buffer);
+    x86::reg32 got = 0;
+    bool failed = false;
+    while (got < max && m_position < end)
+    {
+        const off_t at = m_position;
+        const bool own = at >= mid && at < rest;            // the game file's part
+        const off_t pieceEnd = at < mid ? mid : own ? rest : end;
+        const x86::reg32 want = x86::reg32(std::min<off_t>(off_t(max - got), pieceEnd - at));
+        const off_t from = at < mid ? 32 + at : own ? off_t(s.cut) + (at - mid) : 32 + off_t(s.head) + (at - rest);
+        ssize_t count;
+        if (own)
+            count = lseek(m_file, from, SEEK_SET) == from ? ::read(m_file, bytes + got, want) : -1;
+        else
+        {
+            std::lock_guard<std::mutex> lock(s_spliceLock);
+            count = lseek(s.fd, from, SEEK_SET) == from ? ::read(s.fd, bytes + got, want) : -1;
+        }
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0)
+        {
+            m_error = count < 0 ? errno : EIO;
+            pf::logError("file %s: read of %u bytes at %ld (%s) failed (errno %d)", m_filename.c_str(), unsigned(want),
+                         long(at), own ? "the game's" : s.pack.c_str(), m_error);
+            failed = true;
+            break;
+        }
+        got += x86::reg32(count);
+        m_position += off_t(count);
+    }
+    m_seekPending = true;
+    *totalRead = got;
+    if (m_readFilter && got)
+        m_readFilter(x86::reg32(start), static_cast<x86::reg8*>(buffer), got);
+    return !failed;
+}
+
 File::File(int file, const char* name)
     :   m_file(dup(file))
     ,   m_filename(name)
@@ -629,7 +806,13 @@ File::File(const File& other)
     ,   m_filename(other.m_filename)
     ,   m_readFilter(other.m_readFilter)
     ,   m_readOnly(true)
+    ,   m_splice(other.m_splice)
 {
+    if (m_splice)
+    {
+        m_sizeKnown = true;
+        m_size = m_splice->size();
+    }
     pf::logDebug("opening file %s for Map", m_filename.c_str());
 }
 
@@ -675,6 +858,7 @@ File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creat
             m_existed = true;
             m_readOnly = true;
             m_seekPending = true;
+            attachSplice(path);
             return;
         }
         for (const std::string& missing : s_missing)
@@ -742,6 +926,8 @@ File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creat
         m_file = open(m_filename.c_str(), openFlags, 0664);
     m_error = m_file < 0 ? errno : 0;
     m_readOnly = !writes;
+    if (!writes && m_file >= 0)
+        attachSplice(path);
     if (m_parkable)
     {
         m_existed = m_file >= 0;
@@ -834,6 +1020,14 @@ x86::reg32 File::seek(x86::reg32 mode, x86::sreg32 offset)
     // e.g. the stdin handle: fd 0 cannot be dup'ed. Fail like Windows does for a console handle.
     if (m_file < 0)
         return x86::reg32(-1);
+    if (m_splice)
+    {
+        const off_t target = (mode == 1 ? m_position : mode == 2 ? off_t(m_splice->size()) : 0) + offset;
+        if (target < 0 || mode > 2)
+            return x86::reg32(-1);
+        m_position = target;
+        return x86::reg32(target);
+    }
     static const bool s_lazy = NFSU_DEV_BOOL("file_lazy_seek", true);
     if (s_lazy && m_readOnly && mode < 2)
     {
@@ -878,6 +1072,8 @@ x86::reg32 File::read(void* buffer, x86::reg32 max, x86::reg32* totalRead)
         *totalRead = 0;
         return m_file == EmptyFile ? 1 : 0;
     }
+    if (m_splice)
+        return readSplice(buffer, max, totalRead);
     if (m_seekPending)
     {
         if (lseek(m_file, m_position, SEEK_SET) != m_position)

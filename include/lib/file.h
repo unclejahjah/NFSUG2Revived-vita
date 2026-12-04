@@ -53,6 +53,8 @@ enum
     FILE_FLAG_WRITE_THROUGH         = 0x80000000
 };
 
+struct Splice;
+
 class FileEnumerator : public GenericResource
 {
 public:
@@ -130,6 +132,10 @@ private:
     mutable x86::reg32 m_size = 0;
 
     bool reopenAt(off_t position);
+    // A game file a mod pack changes (MODPACKS/<mod>/..., VINYLPACKS/...): its reads are the pack's.
+    void attachSplice(const char* guestPath);
+    x86::reg32 readSplice(void* buffer, x86::reg32 max, x86::reg32* totalRead);
+    const Splice* m_splice = nullptr;
 
     std::string m_target;       // save file written through a temporary file: where it goes on close
     bool m_save = false;        // a file in the save folder
