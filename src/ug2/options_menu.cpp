@@ -369,13 +369,6 @@ const Item FreeRoam[] = {
 // NFSU2 Revived's other free-roam features, a page of their own: the game's options list draws no text for the rows
 // past the 13th (Free Roam had 21; 2026-11-26 the last ones were invisible, but still changed with Left/Right).
 const Item FreeRoamExtras[] = {
-    { "Player messages", Ini, "Messages", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "A line at the top of the screen when a player joins free roam, leaves, goes into a race or opens a race "
-      "nearby. Never while you race." },
-    { "Outruns with players", Ini, "Outruns", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "Stay close to another player for a few seconds and the outrun icon comes up: Engage challenges them to the "
-      "game's own outrun, or to a drift battle when your drift mode is on. Off: nobody can challenge you, and you "
-      "challenge nobody." },
     { "Blocked players", Ini, "Blocked", Text, nullptr, 0, "", 255, "None",
       "Names as they show over cars, joined by commas (up to 32). You and they never see each other in free roam: "
       "no car, name, quick chat, outrun or race lobby. Takes effect the next time you go online." },
@@ -383,12 +376,6 @@ const Item FreeRoamExtras[] = {
       "Your horn in free roam: the players near you hear it from your car. Off: you have none, theirs still sound." },
     { "Other players' car sounds", Ini, "CarSounds", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "Hear the other players' engines, nitrous and hydraulics from their cars, with the game's own sounds." },
-    { "Show-off", Ini, "ShowOff", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "With the car standing, Select + L opens the hood, then the trunk, the doors, all, and closes them. Players "
-      "near you see them open, and you see theirs." },
-    { "Drift angle meter", Ini, "DriftAngle", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "The Angle row in drift mode's box: how far the nose points off the way the car travels, and where the front "
-      "wheels point." },
     // NFSU2 Extra Options' drift settings (every drift, not only free roam's; read at start-up)
     { "Drift multiplier limit", Extra, "Drift.MaximumMultiplier", Choice, OPTIONS(DriftMultipliers), "", 0, nullptr,
       "Highest drift multiplier, x1 to x9 (Extra Options). Heights drift races' set scores are scaled to match." },
@@ -521,14 +508,6 @@ const Item Game[] = {
       "Pick the track for Free Run in Quick Race (Extra Options)." },
 };
 
-// nfsu2.xyz's garage (src/ug2/garage.cpp), on at first as there; read at start-up. Unique parts after Caleb and the
-// pause menu's Save (careerxyz.cpp) are always on, as on nfsu2.xyz (Jah 2026-12-04 took their rows out).
-const Item Career[] = {
-    { "Garage slots", Ini, "GarageSlots", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "The career garage has 10 car slots (2 open per stage) and Trade Car: Square sells the car shown for 80% of what "
-      "you spent on it. Read at start-up." },
-};
-
 struct Page
 {
     const char* title;
@@ -543,7 +522,6 @@ const Page Pages[] = {
     { "Free Roam", OPTIONS(FreeRoam) },
     { "Free Roam extras", OPTIONS(FreeRoamExtras) },
     { "Social", OPTIONS(Social) },
-    { "Career", OPTIONS(Career) },
     { "System", OPTIONS(AudioVideo) },
     { "Performance", OPTIONS(Performance) },
     { "Game", OPTIONS(Game) },
@@ -592,8 +570,6 @@ const char IniTemplate[] =
     "ShowFlags = 1\n"
     "; the game's own ring at race spots with no career marker (1) or none (0)\n"
     "RaceRings = 1\n"
-    "; a line at the top of the screen when a player joins free roam, leaves or goes into a race (1 on, 0 off)\n"
-    "Messages = 1\n"
     "\n"
     "; quick chat (1 on, 0 off); its sixteen phrases by their numbers, four groups of four (up, right, down,\n"
     "; left), and the four groups' names (hi, reply, thanks, nice, drive, meet, race, react, help, quote)\n"
@@ -612,9 +588,6 @@ const char IniTemplate[] =
     "HiddenRaces = 0\n"
     "GpsDistance = 0\n"
     "\n"
-    "; nfsu2.xyz's career garage (1 on, 0 off): 10 car slots and Trade Car\n"
-    "GarageSlots = 1\n"
-    "\n"
     "; 1 = friends' cars are solid; 0 = ghost cars you drive through; none = traffic is a ghost too\n"
     "Collide = 0\n"
     "\n"
@@ -622,13 +595,8 @@ const char IniTemplate[] =
     "; horn_button honks), and the other players' engines, nitrous and hydraulics heard (1) or not (0)\n"
     "Horn = dual\n"
     "CarSounds = 1\n"
-    "; the show-off: Select + L opens the hood, the trunk, the doors (1 on, 0 off)\n"
-    "ShowOff = 1\n"
     "; your cars' stances (1 on), each set in Customize's Body Shop, Stance (kept beside the profile)\n"
     "Stance = 0\n"
-    "\n"
-    "; outruns with other players: stay near one and press Engage to challenge them (1 on, 0 off)\n"
-    "Outruns = 1\n"
     "\n"
     "; group size, you included (2..33), and friends' cars shown at once (0..5)\n"
     "MaxPlayers = 8\n"
@@ -1409,12 +1377,6 @@ bool applyLive(int g, int i)
     if (it.store == Ini && !strcmp(it.key, "Plate"))
     {
         plates_reload();
-        return true;
-    }
-    // ...and drift mode's angle row (roam_game.c looks at it every 2 s)
-    if (it.store == Ini && !strcmp(it.key, "DriftAngle"))
-    {
-        roam_host_opt_set(it.key, s_values[g][i].c_str());
         return true;
     }
     if (it.store == Car)

@@ -119,8 +119,7 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // the flags before the names drawn on this screen (1) or not (0): ours and everyone else's
     { "NFSU2_ROAM_SHOW_FLAGS",  "ShowFlags",   "1" },
     // multiplayer races from free roam (roam_game.c mp_*): lobbies at the race markers, joined with the race's button
-    // outruns between players (roam_game.c du_*): stay near another player and press Engage to challenge them
-    { "NFSU2_ROAM_DUELS",       "Outruns",     "1" },
+    // (outruns between players, roam_game.c du_*, are always on as on nfsu2.xyz: NFSU2_ROAM_DUELS unset is on)
     { "NFSU2_ROAM_MPRACES",     "Races",       "1" },
     // the game's own ring on the ground at each race spot with no marker of the game's (won, or not open in the
     // career): always the race type's own ring, lobby or not
@@ -135,18 +134,12 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // the others' still heard), and the other players' engines, nitrous and hydraulics heard from their cars
     { "NFSU2_ROAM_HORN",        "Horn",        "dual" },
     { "NFSU2_ROAM_CARSFX",      "CarSounds",   "1" },
-    // the show-off (showoff.c: Select + L opens the hood, the trunk, the doors; friends' open on their cars too)
-    { "NFSU2_ROAM_SHOWOFF",     "ShowOff",     "1" },
-    // the lines nfsu2.xyz shows over the game (a player joined free roam, left, went into a race): the HUD's top line
-    { "NFSU2_ROAM_NOTICES",     "Messages",    "1" },
+    // (the show-off, the player messages, the garage's 10 slots and the drift angle meter are always on, as on
+    // nfsu2.xyz: Jah 2026-12-04 took their Vita Settings rows out)
     // nfsu2.xyz's mods, free roam with others on or off: the career's hidden races on the map (hiddenraces.c), the
     // distance to the GPS destination under its arrow (gpsdistance.c)
     { "NFSU2_SHOW_HIDDEN_RACES", "HiddenRaces", "0" },
     { "NFSU2_GPS_DISTANCE",     "GpsDistance", "0" },
-    // nfsu2.xyz's garage (src/ug2/garage.cpp): slots 6-10 and Trade Car (careerxyz.cpp's career changes are always on)
-    { "NFSU2_GARAGE_SLOTS",     "GarageSlots", "1" },
-    // drift mode's angle row, last in its box (nfsu2.xyz's drift angle meter)
-    { "NFSU2_ROAM_DRIFT_ANGLE", "DriftAngle",  "1" },
     // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
     // license_plate, roam_core.c's HELLO, core 17): "" the game's own
     { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },
@@ -1047,7 +1040,7 @@ static uint64_t s_noticeSince = 0;   // when the line on screen now came up (0: 
 
 extern "C" void roam_host_notice(const char* text)
 {
-    if (!text || !*text || !optOn(roam_opt("NFSU2_ROAM_NOTICES")))
+    if (!text || !*text)
         return;
     char line[96];
     if (text[0] == '\x1e')
@@ -1158,7 +1151,7 @@ extern "C" int roam_host_profile_file(const char* profile, const char* file, cha
 int roam_host_showoff_presses(void)
 {
     const int n = win32::controls::takeShowoffPresses();
-    return optOn(roam_opt("NFSU2_ROAM_SHOWOFF")) ? n : 0;
+    return n;
 }
 
 // drift.c: the drift button's presses since the last frame, taken in the world only (G_FLOW 6: elsewhere the button

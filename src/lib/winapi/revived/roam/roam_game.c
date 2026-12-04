@@ -5083,7 +5083,7 @@ static int64_t render_delay(int i, const rc_peer *p, int64_t frame_dt){
 #else
 #define DUELS           1
 #endif
-/* outruns between players switched on (NFSU2_ROAM_DUELS, the Vita's .ini Outruns; on by default): off, this game's
+/* outruns between players switched on (NFSU2_ROAM_DUELS; the Vita has no setting for it: always on): off, this game's
  * HELLO says it takes none, so nobody is offered one with us, and we are offered none */
 static int g_du_on = 1;
 #define DRIFTS          (DUELS && ROAM_HOST_DRIFT)   /* drift battles (below): drift mode is drift.c's */
