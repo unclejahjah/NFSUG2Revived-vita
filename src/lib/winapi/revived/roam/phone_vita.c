@@ -20,7 +20,10 @@
  *             +4 read, +6 deleted, +7 has a kind).  Ours: after it, our rows as items of the same class, each with a
  *             message and entry of ours, and its end again (the list placed, the icons, Show for the rows' groups).
  *   0x4CCC10  its NotificationMessage (thiscall msg, 3 more, ret 0x10): 0x0C407210/0x406415E3 open the message,
- *             0xC519BFC0 deletes it, 0x911AB364 goes back.  Ours on our pages: the first two join, the third nothing. */
+ *             0xC519BFC0 (Square, PAD_BUTTON1) deletes it, 0x911AB364 goes back.  Ours on our pages: the first two
+ *             join, Square messages the player, Triangle (the port's Help: FEPad_Button4, PAD_BUTTON4 0xC519BFC3)
+ *             invites them to the lobby we host.
+ * The prompts under the panel (the port's PS2 bar, ug2/psbar.cpp: its baked pairs) on our pages: phone_prompts. */
 #include "mp/cpu.h"
 #include "mp/guest.h"
 #include "phone.h"
@@ -31,6 +34,7 @@ void roam_log(const char *fmt, ...);
 int  roam_game_phone_on(void);
 void roam_plat_lobby_input(int act, uint32_t host, uint32_t lobby, uint32_t race);
 int  roam_host_message_to(const char *name);   /* roam_vita.cpp: the Vita keyboard for a message to name */
+int  roam_host_invite(const char *name);       /* roam_vita.cpp: an invite to the lobby we host */
 uint32_t roam_game_dot_texture(int ring, float aspect, float d);   /* roam_game.c: our white dot (ring) texture */
 #define ROAM_LB_JOIN    4
 
@@ -112,6 +116,7 @@ void phone_rebuilt(uint32_t scr);
 /* 0x4E1BF0, before: never open on a kind of ours there (the screen finds its first category by [0x7F4434] before ours
  * are there): ours chosen after (phone_screen_made) */
 void phone_screen_before(void){
+    g_page = -1;
     uint32_t k = MR32(G_KIND_OPEN);
     g_open = k >= KIND0 && k < KIND0 + PHONE_PAGES ? (int)k : -1;
     if (k >= KIND0) MR32(G_KIND_OPEN) = 1;
@@ -175,7 +180,7 @@ void phone_dots(uint32_t scr){
 void phone_rebuilt(uint32_t scr){
     g_rebuilds++;
     int p = page_of(scr);
-    if (p < 0 || !block()) return;
+    if (p < 0 || !block()){ g_page = -1; return; }
     g_page = p;
     g_n = roam_game_phone_rows(p, g_rows, ROWS);
     int shown = g_n ? g_n : 1;
@@ -206,11 +211,19 @@ int phone_message(uint32_t scr, uint32_t msg, int *back){
     *back = 0;
     int p = page_of(scr);
     if (p < 0) return 0;
-    int square = msg == 0xc519bfc0u;                                     /* (the game's Delete) */
-    if (!square && msg != 0x0c407210u && msg != 0x406415e3u) return 0;
+    int square = msg == 0xc519bfc0u, triangle = msg == 0xc519bfc3u;      /* (the game's Delete; the port's Help) */
+    if (!square && !triangle && msg != 0x0c407210u && msg != 0x406415e3u) return 0;
     uint32_t it = guest_rd32(scr + SCR_CUR_ROW), m = it ? guest_rd32(it + 0x18u) : 0;
     if (!g_blk || m < MSG(0) || m >= MSG(ROWS) || p != g_page) return 1;
     int i = (int)((m - MSG(0)) / MSG_SZ);
+    if (triangle){
+        /* Triangle: an invite to the lobby we host (Friends and Nearby; the server says how it went in the chat log) */
+        if (p != PHONE_RACES && i < g_n && g_rows[i].name[0] && roam_host_invite(g_rows[i].name)){
+            roam_log("[phone] %s row %d: an invite to %s", TITLE[p], i, g_rows[i].name);
+            *back = 1;
+        }
+        return 1;
+    }
     if (square){
         /* Square: a typed message to that player (the Vita keyboard; friends only on the server's side) */
         if (i < g_n && g_rows[i].name[0] && roam_host_message_to(g_rows[i].name)){
@@ -224,4 +237,20 @@ int phone_message(uint32_t scr, uint32_t msg, int *back){
     roam_plat_lobby_input(ROAM_LB_JOIN, g_rows[i].host, g_rows[i].lobby, g_rows[i].race);
     *back = 1;
     return 1;
+}
+
+/* ug2/psbar.cpp (the prompts under the panel), on our pages: each prompt's button (a JOY_EVENT_FENG_* name) and word,
+ * and its middle (HUD units from the screen's middle); 0 on the game's pages (its own prompts) */
+int phone_prompts(const char **token, const char **word, float *x, int max){
+    if (g_page < 0 || max < 4) return 0;
+    if (g_page == PHONE_RACES){
+        token[0] = "JOY_EVENT_FENG_SELECT"; word[0] = "Join"; x[0] = 1.f;
+        token[1] = "JOY_EVENT_FENG_CANCEL"; word[1] = "Back"; x[1] = 220.f;
+        return 2;
+    }
+    token[0] = "JOY_EVENT_FENG_SELECT"; word[0] = "Join";    x[0] = -195.f;
+    token[1] = "JOY_EVENT_FENG_HELP";   word[1] = "Invite";  x[1] = -62.f;
+    token[2] = "JOY_EVENT_FENG_BUTTON1"; word[2] = "Message"; x[2] = 72.f;
+    token[3] = "JOY_EVENT_FENG_CANCEL"; word[3] = "Back";    x[3] = 210.f;
+    return 4;
 }

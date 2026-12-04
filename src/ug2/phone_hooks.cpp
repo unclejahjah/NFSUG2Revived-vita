@@ -7,6 +7,7 @@
 // Each runs the game's own function; phone_vita.c's guest calls go through roam_win_call on this CPU
 // (freeroam::GuestScope).
 #include <freeroam.h>
+#include "psbar.h"
 #include <lib/winapp.h>
 #include <recomp.h>
 
@@ -55,8 +56,11 @@ void sub_4cc900(win32::WinApplication* app, x86::CPU& cpu)
     base();
     const uint32_t scr = cpu.ecx;
     sub_4cc900_guest(app, cpu);
-    freeroam::GuestScope scope(app, cpu);
-    phone_rebuilt(scr);
+    {
+        freeroam::GuestScope scope(app, cpu);
+        phone_rebuilt(scr);
+    }
+    psbar::refreshInGame(app, cpu);   // (our pages' prompts, or the game's again)
 }
 
 void sub_4b2040(win32::WinApplication* app, x86::CPU& cpu)

@@ -56,6 +56,9 @@ extern "C" void roam_host_friend(const char* op, const char* name, const char* s
 // ...and friends' typed messages (op "mail", and the ones that waited, in the list's "mail") and the friends list
 extern "C" void roam_host_friend_mail(const char* from, const char* body) __attribute__((weak));
 extern "C" void roam_host_friend_list(const char* names) __attribute__((weak));
+// ...and a friend's invite to the race lobby they host (op "invite" with no "done": its lobby, friends.rs)
+extern "C" void roam_host_friend_invite(const char* name, uint32_t host, uint32_t lobby, uint32_t race, const char* kind,
+                                        int n, int max) __attribute__((weak));
 // ...and the lines the page would show over the game (a player joined, left...): the HUD's top line there
 extern "C" void roam_host_notice(const char* text) __attribute__((weak));
 // ...and the players blocked in free roam (the .ini's Blocked), for the hello
@@ -1140,6 +1143,17 @@ private:
                 roam_host_friend(op.c_str(), name.c_str(), st.c_str(), done.c_str());
             // typed messages (nfsu2-web server-rs friends.rs: {"op":"mail","from","body","at"}; the list's "mail"
             // brings the ones that waited) and the friends list, for the Vita's quick chat menu and chat log
+            if (op == "invite" && done.empty() && roam_host_friend_invite)
+            {
+                double host = 0, lobby = 0, race = 0, n = 0, max = 0;
+                m.num("host", host);
+                m.num("lobby", lobby);
+                m.num("race", race);
+                m.num("n", n);
+                m.num("max", max);
+                roam_host_friend_invite(name.c_str(), uint32_t(host), uint32_t(lobby), uint32_t(race), m.str("kind").c_str(),
+                                        int(n), int(max));
+            }
             if (op == "mail" && roam_host_friend_mail)
                 roam_host_friend_mail(m.str("from").c_str(), m.str("body").c_str());
             if (op == "list")

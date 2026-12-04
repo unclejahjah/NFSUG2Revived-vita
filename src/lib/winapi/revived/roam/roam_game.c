@@ -6282,9 +6282,15 @@ static void dh_draw(CPU *c, uint32_t pkg){
      * column under the Bank, its rows' sizes); the box black at a third, as the Bank's (DH_BOX_A), thin rules
      * between the rows.  Right-hand place (widescreen place 2): x from DH_RX - DH_W to DH_RX */
     g_ui_place = 2;
-    float L = DH_RX - DH_W, R = DH_RX, tl = L + 8.f, tr = R - 8.f;
+    /* the angle row: Vita Settings' Drift angle meter (DriftAngle, NFSU2_ROAM_DRIFT_ANGLE; looked at every 2 s) */
+    static long ang_seen = -1000; static int ang_on = 1;
+    if (rh_frame() - ang_seen >= 60 || rh_frame() < ang_seen){
+        const char *v = rh_opt("NFSU2_ROAM_DRIFT_ANGLE");
+        ang_on = !v || v[0] != '0'; ang_seen = rh_frame();
+    }
+    float L = DH_RX - DH_W, R = DH_RX, tl = L + 8.f, tr = R - 8.f, box_h = ang_on ? 122.f : 92.f;
     ui_hide_imgs(c, FL_DH, 3);
-    ui_panel(c, FL_DH + 3, pkg, L, DH_Y0, DH_W, 122.f, 0, 0xffffffu, DH_BOX_A, 0.42f);   /* (four rows: Angle the last) */
+    ui_panel(c, FL_DH + 3, pkg, L, DH_Y0, DH_W, box_h, 0, 0xffffffu, DH_BOX_A, 0.42f);   /* (four rows: Angle the last) */
     dh_text(c, DH_BEST_L, pkg, "Best:", DH_GREY, 255, tl, DH_Y0 + 12.f, 0.9f, 4u);
     dh_text(c, DH_BEST, pkg, best, DH_LIME, 255, tr, DH_Y0 + 12.f, 1.f, 6u);
     ui_rect(c, FL_DH + 17, pkg, UI_BOX_W, L + 4.f, DH_Y0 + 24.f, DH_W - 8.f, 1.f, 0xffffffu, DH_RULE_A, 0.41f);
@@ -6298,7 +6304,10 @@ static void dh_draw(CPU *c, uint32_t pkg){
      * then a track: from its middle a bar toward the side the nose points off the car's travel, full at 90 degrees,
      * amber from 75; a tick where the front wheels point, at the end at a 45 degree lock) */
     float ang_y = DH_Y0 + 92.f;
-    {
+    if (!ang_on){
+        ui_hide_imgs(c, FL_DH + 21, 5);
+        tag_hide(c, TAG_DH0 + DH_ANG_L); tag_hide(c, TAG_DH0 + DH_ANG);
+    } else {
         float slip = 0.f, steer = 0.f;
         uint32_t car = player_car();
         if (ok(car, 0x410)){
@@ -6339,7 +6348,7 @@ static void dh_draw(CPU *c, uint32_t pkg){
         int me_first = g_du.db_mine >= g_du.db_theirs;
         const char *nm[2] = { me_first ? (O.name[0] ? O.name : "You") : g_du.name, me_first ? g_du.name : (O.name[0] ? O.name : "You") };
         const char *pt[2] = { me_first ? ma : tb, me_first ? tb : ma };
-        float y = DH_Y0 + 126.f;
+        float y = DH_Y0 + box_h + 4.f;
         ui_panel(c, FL_DH + 10, pkg, L, y, DH_W, 76.f, 0, 0xffffffu, DH_BOX_A, 0.42f);
         dh_text(c, DH_TIME_L, pkg, "Time:", DH_GREY, 255, tl, y + 12.f, 0.9f, 4u);
         dh_text(c, DH_TIME, pkg, t, sec <= 10 ? 0xcf3030u : 0xffffffu, 255, tr, y + 12.f, 0.9f, 6u);
@@ -13619,6 +13628,15 @@ static void phone_join(PhoneRow *r, const MpLobby *l){
     if (!l || l == &g_mp.l || !ok(l->race, 0xc)) return;
     r->host = l->host; r->lobby = l->id; r->race = MR32(l->race + 8u);
 }
+int roam_host_invite_of(const char *name, uint32_t *host, uint32_t *lobby, uint32_t *race);   /* roam_vita.cpp */
+/* the lobby we host with room in it, for an invite to it (the page's lobby.ts hosted(): its kind and stage); 0 none */
+int roam_game_phone_hosted(char *kind, int n, int *stage){
+    if (g_mp.st != MP_HOST || !g_mp.l.id || g_mp.l.n >= g_mp.l.max) return 0;
+    uint32_t r = g_mp.l.race;
+    snprintf(kind, (size_t)n, "%s", r ? race_kind(r) : "race");
+    *stage = r && ok(r, 0x38) && MR8(r + 0x37u) >= 1u && MR8(r + 0x37u) <= 9u ? MR8(r + 0x37u) : 0;
+    return 1;
+}
 int roam_game_phone_rows(int page, PhoneRow *rows, int max){
     if (!O.on || max <= 0) return 0;
     int n = 0;
@@ -13641,6 +13659,13 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
             r->dot = !v ? PHONE_DOT_RING : l ? PHONE_DOT_AMBER : v->roams ? PHONE_DOT_GREEN : PHONE_DOT_GREY;
             r->open = !v || !v->roams;
             phone_join(r, l);
+            /* their invite to their lobby (the server's, from wherever they are): Cross takes it */
+            uint32_t ih, il, ir;
+            if (!r->host && roam_host_invite_of(names[j], &ih, &il, &ir)){
+                r->host = ih; r->lobby = il; r->race = ir; r->dot = PHONE_DOT_AMBER;
+                size_t tl = strlen(r->text);
+                snprintf(r->text + tl, sizeof r->text - tl, "  -  invites you");
+            }
         }
         for (int i = 0; i < g_npv && n < max; i++){
             const PeerView *v = &g_pv[i];
