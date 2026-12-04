@@ -633,6 +633,7 @@ struct Splice
 };
 static std::map<std::string, Splice> s_splices;     // relative path, lower case
 static std::mutex s_spliceLock;
+static bool (*s_spliceGate)(const char* relative) = nullptr;
 
 static void scanPacks(const std::string& folder, const std::string& relative, int depth)
 {
@@ -727,6 +728,11 @@ void File::attachSplice(const char* guestPath)
     const Splice* found = drive == 'D' ? nullptr : findSplice(relative);
     if (!found)
         return;
+    if (s_spliceGate && !s_spliceGate(relative.c_str()))
+    {
+        pf::logInfo("mod pack: %s read as the game's own here", relative.c_str());
+        return;
+    }
     Splice* splice = const_cast<Splice*>(found);
     {
         std::lock_guard<std::mutex> lock(s_spliceLock);
@@ -750,6 +756,17 @@ void File::attachSplice(const char* guestPath)
     m_splice = splice;
     m_sizeKnown = true;
     m_size = splice->size();
+}
+
+void File::setSpliceGate(bool (*gate)(const char* relative))
+{
+    s_spliceGate = gate;
+}
+
+bool File::hasSplice(const char* relative)
+{
+    const Splice* found = findSplice(relative);
+    return found && found->state >= 0;
 }
 
 x86::reg32 File::readSplice(void* buffer, x86::reg32 max, x86::reg32* totalRead)

@@ -29,6 +29,7 @@ RETURN_ADDRESS_SITES = [
     0x6370de, 0x63716b,   # the stock parts' (0x637040) calls of UpdatePartsEnabled: skipped while free roam builds a car
     0x6005db,   # Player::Update's HUD step (0x600590) calling the HUD update 0x4EC5A0: free roam's names over the cars
     0x600595,   # ... and its call of the HUD parts' bits 0x600090: the Bank and the top-left box only when they say something
+    0x581891, 0x58194a,   # the race flow step's (0x581820) region compares (strcmp 0x43DC30): the tunnel's map for free roam only
 ]
 
 # Guest functions replaced by hand-written native code (native::sub_<address>, src/ug2/native.cpp).
@@ -206,6 +207,9 @@ NATIVE_OVERRIDES = [
     0x600090,
     # nfsu2.xyz's Art Factory 28-34 (nfsu2-web vinylpacks.c, src/ug2/native/sub_636be0.cpp): the car part database's loader
     0x636be0,
+    # the Open Construction Tunnel's map in free roam only (src/ug2/native/sub_43dc30.cpp): strcmp, from the race flow
+    # step's region compares
+    0x43dc30,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.

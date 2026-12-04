@@ -116,6 +116,10 @@ public:
     // Applies the filter to reads of files opened later whose host path ends with the suffix (lower case).
     // Before guest code runs.
     static void setReadFilter(const char* pathSuffix, ReadFilter filter);
+    // Asked at each open of a game file a mod pack changes (relative path, lower case): false reads the game's own.
+    static void setSpliceGate(bool (*gate)(const char* relative));
+    // Whether a mod pack is there for this game file (relative path, lower case) and fits it.
+    static bool hasSplice(const char* relative);
 
     operator void*() { return reinterpret_cast<void*>(static_cast<intptr_t>(m_file)+1); }
 private:
