@@ -2891,6 +2891,7 @@ static uint8_t flag_cover(uint32_t x, uint32_t y){
     }
     return (uint8_t)(in * 255 / 16);
 }
+static void flag_mips(uint8_t *out);
 /* flag i's texture's pixels (blue, green, red, alpha, as D3DFMT_A8R8G8B8 lies in memory): the flag stretched to the
  * square (bilinear), then each mipmap the average of the level before; 0 when flags.dat's are not as they should be */
 static int flag_pixels(int i, uint8_t *out){
@@ -2911,6 +2912,11 @@ static int flag_pixels(int i, uint8_t *out){
         }
         o[3] = flag_cover(x, y);
     }
+    flag_mips(out);
+    return 1;
+}
+/* a FLAG_TEX square's mipmaps after it, each the average of the level before */
+static void flag_mips(uint8_t *out){
     uint8_t *src = out;
     for (uint32_t s = FLAG_TEX / 2u, m = 1; m < FLAG_MIPS; s /= 2u, m++){
         uint8_t *dst = src + 4u * (2u * s) * (2u * s);
@@ -2920,7 +2926,31 @@ static int flag_pixels(int i, uint8_t *out){
         }
         src = dst;
     }
-    return 1;
+}
+/* a texture of our own of FLAG_TEX square, the HUD white's kind, named nm, from pixels (FLAG_TEX_BYTES, with its
+ * mipmaps), handed out by roam_game_texture; its hash, 0 when it could not be made (*why: what went wrong) */
+static uint32_t own_texture(CPU *c, const char *nm, const uint8_t *pixels, const char **why){
+    *why = 0;
+    if (g_nflagmade >= FLAG_N_MAX){ *why = "too many textures"; return 0; }
+    uint32_t a[3] = { FLAG_TEMPLATE, 0, 0 }, src = rh_call(c, FN_TEXINFO, 0, 0, 3, a);
+    if (!ok(src, TI_SZ) || !ok(rd32(src), PLAT_SZ) || MR8(src + 0x4au) != 0x20u){ *why = "no texture to make it like"; return 0; }
+    uint32_t sz = TI_SZ + PLAT_SZ + FLAG_TEX_BYTES + 64u, ti = rh_call(c, FN_MALLOC, 0, 0, 1, &sz), pl = ti + TI_SZ;
+    if (!ti){ *why = "no memory for it"; return 0; }
+    uint32_t pix = (pl + PLAT_SZ + 63u) & ~63u;
+    memcpy(GPTR(pix), pixels, FLAG_TEX_BYTES);
+    memcpy(GPTR(ti), GPTR(src), TI_SZ); memcpy(GPTR(pl), GPTR(rd32(src)), PLAT_SZ);
+    MR32(pl) = 0; MR32(pl + 4u) = 0; MR32(pl + 0x18u) = 0;
+    MR32(ti) = pl; MR32(ti + 0x24u) = bhash(nm); MR32(ti + 0x70u) = pix;
+    for (uint32_t q = 0; q < 0x18u; q++) MR8(ti + 8u + q) = q < 0x17u && q < strlen(nm) ? (uint8_t)nm[q] : 0;   /* its name */
+    MR32(ti + 0x40u) = 4u * FLAG_TEX * FLAG_TEX; MR16(ti + 0x44u) = (uint16_t)FLAG_TEX; MR16(ti + 0x46u) = (uint16_t)FLAG_TEX;
+    MR8(ti + 0x48u) = 6; MR8(ti + 0x49u) = 6; MR8(ti + 0x4eu) = (uint8_t)FLAG_MIPS;                    /* log2 of its sides, its levels */
+    if (MR32(ti + 0x6cu) == src) MR32(ti + 0x6cu) = ti;
+    gcall0(c, FN_TEX_CREATE, ti);
+    if (!rd32(pl + 0x18u)){ *why = "the game made no texture"; return 0; }
+    uint32_t h = MR32(ti + 0x24u);
+    g_flagmade[g_nflagmade].hash = h; g_flagmade[g_nflagmade].ti = ti; g_nflagmade++;
+    g_texbits[(h & 0x1fffu) >> 3] |= (uint8_t)(1u << (h & 7u));
+    return h;
 }
 /* flag i's texture's hash, the texture made now if it has none yet; 0 when there is none (yet) */
 static uint32_t flag_texture(CPU *c, int i){
@@ -2928,31 +2958,45 @@ static uint32_t flag_texture(CPU *c, int i){
     if (g_flag_ti[i]) return g_flag_hash[i];
     if (g_flag_new >= FLAG_NEW_MAX) return 0;                            /* the next frame */
     g_flag_new++;
-    uint32_t a[3] = { FLAG_TEMPLATE, 0, 0 }, src = rh_call(c, FN_TEXINFO, 0, 0, 3, a);
-    if (!ok(src, TI_SZ) || !ok(rd32(src), PLAT_SZ) || MR8(src + 0x4au) != 0x20u){
-        if (!g_flag_said++) rlog("[roam] f=%ld flags: no texture %08x to make theirs like (%08x): no flags now\n", rh_frame(), FLAG_TEMPLATE, src);
+    static uint8_t px[FLAG_TEX_BYTES];
+    if (!flag_pixels(i, px)){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: flags.dat is broken\n", rh_frame(), flag_code(i)); return 0; }
+    char nm[24]; snprintf(nm, sizeof nm, "ROAM_FLAG_%s", flag_code(i));
+    const char *why; uint32_t h = own_texture(c, nm, px, &why);
+    if (!h){
+        if (!strcmp(why, "no texture to make it like")){
+            if (!g_flag_said++) rlog("[roam] f=%ld flags: no texture %08x to make theirs like: no flags now\n", rh_frame(), FLAG_TEMPLATE);
+        } else { g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: %s\n", rh_frame(), flag_code(i), why); }
         return 0;
     }
-    uint32_t sz = TI_SZ + PLAT_SZ + FLAG_TEX_BYTES + 64u, ti = rh_call(c, FN_MALLOC, 0, 0, 1, &sz), pl = ti + TI_SZ;
-    if (!ti){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: no memory for it\n", rh_frame(), flag_code(i)); return 0; }
-    uint32_t pix = (pl + PLAT_SZ + 63u) & ~63u;
-    if (!flag_pixels(i, GPTR(pix))){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: flags.dat is broken\n", rh_frame(), flag_code(i)); return 0; }
-    memcpy(GPTR(ti), GPTR(src), TI_SZ); memcpy(GPTR(pl), GPTR(rd32(src)), PLAT_SZ);
-    MR32(pl) = 0; MR32(pl + 4u) = 0; MR32(pl + 0x18u) = 0;
-    char nm[24]; snprintf(nm, sizeof nm, "ROAM_FLAG_%s", flag_code(i));
-    MR32(ti) = pl; MR32(ti + 0x24u) = bhash(nm); MR32(ti + 0x70u) = pix;
-    for (uint32_t q = 0; q < 0x18u; q++) MR8(ti + 8u + q) = q < 0x17u && q < strlen(nm) ? (uint8_t)nm[q] : 0;   /* its name */
-    MR32(ti + 0x40u) = 4u * FLAG_TEX * FLAG_TEX; MR16(ti + 0x44u) = (uint16_t)FLAG_TEX; MR16(ti + 0x46u) = (uint16_t)FLAG_TEX;
-    MR8(ti + 0x48u) = 6; MR8(ti + 0x49u) = 6; MR8(ti + 0x4eu) = (uint8_t)FLAG_MIPS;                    /* log2 of its sides, its levels */
-    if (MR32(ti + 0x6cu) == src) MR32(ti + 0x6cu) = ti;
-    gcall0(c, FN_TEX_CREATE, ti);
-    if (!rd32(pl + 0x18u)){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: the game made no texture\n", rh_frame(), flag_code(i)); return 0; }
-    uint32_t h = MR32(ti + 0x24u);
-    g_flag_ti[i] = ti; g_flag_hash[i] = h;
-    g_flagmade[g_nflagmade].hash = h; g_flagmade[g_nflagmade].ti = ti; g_nflagmade++;
-    g_texbits[(h & 0x1fffu) >> 3] |= (uint8_t)(1u << (h & 7u));
+    g_flag_ti[i] = g_flagmade[g_nflagmade - 1].ti; g_flag_hash[i] = h;
     rlog("[roam] f=%ld flag %s: a texture of our own (%d now)\n", rh_frame(), flag_code(i), g_nflagmade);
     return h;
+}
+/* the phone pages' status dots (phone_vita.c): white, a disc or a ring, round on the screen on an image aspect times
+ * as wide as it is tall, d of its height across; its hash (made the first time), 0 for none */
+uint32_t roam_game_dot_texture(int ring, float aspect, float d){
+    static uint32_t made[2]; static int bad[2];
+    ring = ring != 0;
+    if (made[ring] || bad[ring]) return made[ring];
+    if (aspect < 0.25f || aspect > 4.f) aspect = 1.f;
+    static uint8_t px[FLAG_TEX_BYTES];
+    float r = d / 2.f, in = ring ? r * 0.62f : -1.f;
+    for (uint32_t y = 0; y < FLAG_TEX; y++) for (uint32_t x = 0; x < FLAG_TEX; x++){
+        int n = 0;
+        for (int v = 0; v < 4; v++) for (int u = 0; u < 4; u++){
+            /* in the image's heights from its middle */
+            float px_ = (((float)x + (u + 0.5f) / 4.f) / (float)FLAG_TEX - 0.5f) * aspect, py = ((float)y + (v + 0.5f) / 4.f) / (float)FLAG_TEX - 0.5f;
+            float q = px_ * px_ + py * py;
+            n += q <= r * r && q >= in * (in < 0.f ? -in : in);
+        }
+        uint8_t *o = px + 4u * (y * FLAG_TEX + x);
+        o[0] = o[1] = o[2] = 0xff; o[3] = (uint8_t)(n * 255 / 16);
+    }
+    flag_mips(px);
+    const char *why; uint32_t h = own_texture(0, ring ? "ROAM_PHONE_RING" : "ROAM_PHONE_DOT", px, &why);
+    if (!h){ bad[ring] = 1; rlog("[phone] the status %s: %s\n", ring ? "ring" : "dot", why); return 0; }
+    rlog("[phone] the status %s: a texture of our own (aspect %.2f)\n", ring ? "ring" : "dot", (double)aspect);
+    return made[ring] = h;
 }
 /* each name's image for its flag, made (or looked up) once per HUD: a copy of the package's first image, which is
  * off the screen and not in a group, its turn, pivot and texture corners as a flag needs them */
@@ -3022,6 +3066,7 @@ static uint32_t flag_texinfo(uint32_t h){
 }
 #else
 static int flag_find(const char *code){ (void)code; return -1; }
+uint32_t roam_game_dot_texture(int ring, float aspect, float d){ (void)ring; (void)aspect; (void)d; return 0; }
 #endif
 /* Quick chat (the rest after the race lobbies, say_*): players say one of the page's set phrases
  * (web/src/app/phrases.ts), a number on the wire, so each player reads it in their own language and nobody types
@@ -13591,7 +13636,7 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
             else if (l) snprintf(r->text, sizeof r->text, "%s  -  %s lobby, %d/%d", v->name, k, l->n, l->max);
             else if (v->roams) snprintf(r->text, sizeof r->text, "%s  -  %s, %.0f m", v->name, v->paused ? "paused" : "free roam", (double)v->dist);
             else snprintf(r->text, sizeof r->text, "%s  -  in the menus", v->name);
-            r->tint = !v ? PHONE_TINT_BLUE : l ? PHONE_TINT_AMBER : PHONE_TINT_GREEN;
+            r->dot = !v ? PHONE_DOT_RING : l ? PHONE_DOT_AMBER : v->roams ? PHONE_DOT_GREEN : PHONE_DOT_GREY;
             r->open = !v || !v->roams;
             phone_join(r, l);
         }
@@ -13604,7 +13649,7 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
             char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
             if (l) snprintf(r->text, sizeof r->text, "%s  -  crew, %s lobby, %d/%d", v->name, k, l->n, l->max);
             else snprintf(r->text, sizeof r->text, "%s  -  crew, %s", v->name, v->roams ? "free roam" : "in the menus");
-            r->tint = l ? PHONE_TINT_AMBER : v->roams ? PHONE_TINT_GREEN : PHONE_TINT_BLUE;
+            r->dot = l ? PHONE_DOT_AMBER : v->roams ? PHONE_DOT_GREEN : PHONE_DOT_GREY;
             r->open = !v->roams;
             phone_join(r, l);
         }
@@ -13622,7 +13667,7 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
             if (l) snprintf(r->text, sizeof r->text, "%s  -  %s lobby, %d/%d", v->name, k, l->n, l->max);
             else if (v->roams && v->dist > 0.f) snprintf(r->text, sizeof r->text, "%s  -  %s, %.0f m", v->name, v->paused ? "paused" : "free roam", (double)v->dist);
             else snprintf(r->text, sizeof r->text, "%s  -  %s", v->name, v->roams ? "free roam" : "in the menus");
-            r->tint = l ? PHONE_TINT_AMBER : v->roams ? PHONE_TINT_GREEN : PHONE_TINT_BLUE;
+            r->dot = l ? PHONE_DOT_AMBER : v->roams ? PHONE_DOT_GREEN : PHONE_DOT_GREY;
             r->open = !v->roams;
             phone_join(r, l);
         }
@@ -13632,7 +13677,7 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
             char k[24]; phone_kind(&g_mp.l, k, sizeof k);
             snprintf(r->text, sizeof r->text, "%s  -  %s, %d/%d (you're in it)", k,
                      g_mp.l.host == g_s.conf.self_id ? "your lobby" : mp_name(g_mp.l.host), g_mp.l.n, g_mp.l.max);
-            r->tint = PHONE_TINT_AMBER;
+            r->dot = PHONE_DOT_AMBER;
         }
         for (int i = 0; i < g_mp.nseen && n < max; i++){
             const MpLobby *l = &g_mp.seen[i];
@@ -13640,7 +13685,7 @@ int roam_game_phone_rows(int page, PhoneRow *rows, int max){
             PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
             char k[24]; phone_kind(l, k, sizeof k);
             snprintf(r->text, sizeof r->text, "%s  -  %s's, %d/%d, %.0f m", k, mp_name(l->host), l->n, l->max, (double)mp_dist(l->x, l->y));
-            r->tint = l->n >= l->max ? PHONE_TINT_BLUE : PHONE_TINT_MINT;
+            r->dot = l->n >= l->max ? PHONE_DOT_GREY : PHONE_DOT_GREEN;
             if (l->n < l->max) phone_join(r, l);
         }
     }
