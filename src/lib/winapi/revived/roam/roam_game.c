@@ -13629,6 +13629,44 @@ static void phone_join(PhoneRow *r, const MpLobby *l){
     r->host = l->host; r->lobby = l->id; r->race = MR32(l->race + 8u);
 }
 int roam_host_invite_of(const char *name, uint32_t *host, uint32_t *lobby, uint32_t *race);   /* roam_vita.cpp */
+/* the phone's Races page, Host: a lobby of our own at the race start we are at (as the panel's Up held); 0 and why not */
+void roam_plat_lobby_input(int act, uint32_t host, uint32_t lobby, uint32_t race);   /* roam_web.c: queued for mp_act */
+int roam_game_phone_host(char *why, int n){
+    if (!g_in_roam){ snprintf(why, (size_t)n, "Hosting works in free roam"); return 0; }
+    if (g_mp.st == MP_HOST){ snprintf(why, (size_t)n, "You host a lobby already"); return 0; }
+    if (g_mp.st != MP_IDLE){ snprintf(why, (size_t)n, "Leave your race lobby first"); return 0; }
+    const char *no = mp_cannot();
+    if (no){ snprintf(why, (size_t)n, "%s", no); return 0; }
+    const MpSpot *sp = mp_spot_here();
+    if (!sp || !race_lan(sp->race)){ snprintf(why, (size_t)n, "Drive into a race start's ring, then Host"); return 0; }
+    roam_plat_lobby_input(ROAM_LB_NEW, 0, 0, 0);
+    rlog("[roam] f=%ld phone: Host at this start\n", rh_frame());
+    return 1;
+}
+/* the phone's More, Go to: our car a few metres behind player name's (as fasttravel.cpp moves it: the rigid body's
+ * place, its velocity nothing), in free roam and in no lobby; 0 and why not */
+int roam_game_phone_goto(const char *name, char *why, int n){
+    const PeerView *v = 0;
+    for (int i = 0; i < g_npv; i++) if (!strcasecmp(g_pv[i].name, name)){ v = &g_pv[i]; break; }
+    uint32_t w = world(), car = w ? rd32(w + 0x1cu) : 0, mover = ok(car, 0x38) ? rd32(car + 0x34u) : 0;
+    uint32_t body = ok(mover, 0x24) ? rd32(mover + 0x20u) : 0;
+    if (!g_in_roam){ snprintf(why, (size_t)n, "Go to works in free roam"); return 0; }
+    if (g_mp.st != MP_IDLE){ snprintf(why, (size_t)n, "Leave your race lobby first"); return 0; }
+    if (!v || !v->have_pose || !v->roams){ snprintf(why, (size_t)n, "%s isn't in free roam in your world now", name); return 0; }
+    if (v->paused){ snprintf(why, (size_t)n, "%s is paused", name); return 0; }
+    if (!ok(body, 0x7c)){ snprintf(why, (size_t)n, "No car to move"); return 0; }
+    /* behind them: against their travel, or their nose (the pose's turn: x y z w) when they stand */
+    const float *p = v->pose.p, *q = v->pose.q, *u = v->pose.v;
+    float fx = u[0], fy = u[1], sp = rc_sqrtf(fx * fx + fy * fy);
+    if (sp < 2.f){ fx = 1.f - 2.f * (q[1] * q[1] + q[2] * q[2]); fy = 2.f * (q[0] * q[1] + q[3] * q[2]); sp = rc_sqrtf(fx * fx + fy * fy); }
+    if (sp < 0.01f){ fx = 1.f; fy = 0.f; sp = 1.f; }
+    MRF32(body + 0x20u) = p[0] - fx / sp * 9.f;
+    MRF32(body + 0x24u) = p[1] - fy / sp * 9.f;
+    MRF32(body + 0x28u) = p[2] + 1.f;
+    for (uint32_t k = 0; k < 3u; k++) MRF32(body + 0x70u + 4u * k) = 0.f;
+    rlog("[roam] f=%ld phone: Go to %s (%.0f m away)\n", rh_frame(), name, (double)v->dist);
+    return 1;
+}
 /* the lobby we host with room in it, for an invite to it (the page's lobby.ts hosted(): its kind and stage); 0 none */
 int roam_game_phone_hosted(char *kind, int n, int *stage){
     if (g_mp.st != MP_HOST || !g_mp.l.id || g_mp.l.n >= g_mp.l.max) return 0;

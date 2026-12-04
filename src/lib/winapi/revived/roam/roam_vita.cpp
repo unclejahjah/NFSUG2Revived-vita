@@ -661,6 +661,53 @@ void roam_host_said(const char* json)
     chatAdd(me == "1" ? "You" : jsonField(json, "name"), text, me == "1" ? 2 : 0);
 }
 
+// friends' messages kept for the phone's Inbox (phone_vita.c), oldest first, under s_chatLock
+struct Mail
+{
+    std::string from, body;
+    uint32_t id;
+    bool read;
+};
+static const size_t MailMax = 20;
+static std::vector<Mail> s_mail;
+static uint32_t s_mailId;
+
+// the phone's Inbox: message i (0 the newest): its sender, text, id and whether it was seen; 0 past the last
+extern "C" int roam_host_mail(int i, char* from, int fromSize, char* body, int bodySize, uint32_t* id, int* read)
+{
+    pthread_mutex_lock(&s_chatLock);
+    const bool ok = i >= 0 && size_t(i) < s_mail.size();
+    if (ok)
+    {
+        const Mail& m = s_mail[s_mail.size() - 1 - size_t(i)];
+        snprintf(from, size_t(fromSize), "%s", m.from.c_str());
+        snprintf(body, size_t(bodySize), "%s", m.body.c_str());
+        *id = m.id;
+        *read = m.read;
+    }
+    pthread_mutex_unlock(&s_chatLock);
+    return ok;
+}
+// ...all seen (the Inbox showed them), and one deleted (Square)
+extern "C" void roam_host_mail_seen(void)
+{
+    pthread_mutex_lock(&s_chatLock);
+    for (Mail& m : s_mail)
+        m.read = true;
+    pthread_mutex_unlock(&s_chatLock);
+}
+extern "C" void roam_host_mail_drop(uint32_t id)
+{
+    pthread_mutex_lock(&s_chatLock);
+    for (size_t i = 0; i < s_mail.size(); ++i)
+        if (s_mail[i].id == id)
+        {
+            s_mail.erase(s_mail.begin() + long(i));
+            break;
+        }
+    pthread_mutex_unlock(&s_chatLock);
+}
+
 // revived_link.cpp: a friend's typed message (one that waited comes with the list)
 void roam_host_friend_mail(const char* from, const char* body)
 {
@@ -670,6 +717,9 @@ void roam_host_friend_mail(const char* from, const char* body)
     pthread_mutex_lock(&s_chatLock);
     s_replyTo = from;
     s_replyAt = pf::ticksUs();
+    s_mail.push_back({ from, body, ++s_mailId, false });
+    while (s_mail.size() > MailMax)
+        s_mail.erase(s_mail.begin());
     pthread_mutex_unlock(&s_chatLock);
     roam_log("[roam] chat: a message from %s (%u characters)", from, unsigned(strlen(body)));
 }
@@ -827,6 +877,18 @@ extern "C" void roam_host_friend_invite(const char* name, uint32_t host, uint32_
              kind && *kind ? kind : "race", n, max);
     chatAdd("", line, 3);
     roam_log("[roam] friends: %s invites us to lobby %08x", name, unsigned(lobby));
+}
+// the phone's lines in the chat log (phone_vita.c: why Go to or Host could not), and how Remove and Block went
+// (revived_link.cpp's request thread)
+extern "C" void roam_host_chat_note(const char* text)
+{
+    if (text && *text)
+        chatAdd("", text, 3);
+}
+extern "C" void roam_host_friend_done(const char* text)
+{
+    roam_host_chat_note(text);
+    askFriendList(0);   // (the Friends page from the lists after it)
 }
 extern "C" int roam_host_invite_of(const char* name, uint32_t* host, uint32_t* lobby, uint32_t* race)
 {

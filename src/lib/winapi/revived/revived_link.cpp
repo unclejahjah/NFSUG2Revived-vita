@@ -1387,11 +1387,18 @@ void askStatus(const std::string& text)
     pf::logInfo("revived: friends: %s", text.c_str());
 }
 
+// the phone's Remove and Block (roam_vita.cpp) say how they went in the chat log
+extern "C" void roam_host_friend_done(const char* text) __attribute__((weak));
+struct FriendAsk
+{
+    std::string op, name;
+};
+
 void* askMain(void* arg)
 {
-    std::string* name = static_cast<std::string*>(arg);
-    const std::string who = *name;
-    delete name;
+    FriendAsk* ask = static_cast<FriendAsk*>(arg);
+    const std::string who = ask->name, op = ask->op;
+    delete ask;
     const std::string token = Link::token();
     std::string result;
     if (token.empty())
@@ -1407,7 +1414,7 @@ void* askMain(void* arg)
             result = "No connection";
         else
         {
-            std::string body = "{\"op\":\"ask\",\"name\":\"";
+            std::string body = "{\"op\":\"" + op + "\",\"name\":\"";
             for (char ch : who)
                 if (ch != '"' && ch != '\\' && uint8_t(ch) >= 0x20)
                     body += ch;
@@ -1454,6 +1461,8 @@ void* askMain(void* arg)
                 result = "No answer";
             else if (error == "keyphrase")
                 result = "The server doesn't know your passphrase";
+            else if (op != "ask" && error.empty() && done != "rate" && done != "claim")
+                result = op == "remove" ? who + " is no longer your friend" : who + " is blocked";   // (the lists after it)
             else if (done == "asked" || done == "sent")
                 result = "Request sent to " + who;
             else if (done == "friends")
@@ -1469,6 +1478,8 @@ void* askMain(void* arg)
         }
     }
     askStatus(result);
+    if (op != "ask" && roam_host_friend_done)
+        roam_host_friend_done(result.c_str());
     pthread_mutex_lock(&s_askLock);
     s_asking = false;
     pthread_mutex_unlock(&s_askLock);
@@ -1476,7 +1487,7 @@ void* askMain(void* arg)
 }
 }
 
-void revived_friend_ask(const std::string& name)
+void revived_friend_act(const std::string& op, const std::string& name)
 {
     if (name.empty())
         return;
@@ -1486,12 +1497,12 @@ void revived_friend_ask(const std::string& name)
     pthread_mutex_unlock(&s_askLock);
     if (busy)
         return;
-    askStatus("Asking " + name + "...");
+    askStatus((op == "ask" ? "Asking " : op == "remove" ? "Removing " : "Blocking ") + name + "...");
     pthread_t thread;
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setstacksize(&attributes, 256 * 1024);   // the TLS handshake's stack
-    std::string* arg = new std::string(name);
+    FriendAsk* arg = new FriendAsk{ op, name };
     if (pthread_create(&thread, &attributes, askMain, arg) == 0)
         pthread_detach(thread);
     else
@@ -1503,6 +1514,18 @@ void revived_friend_ask(const std::string& name)
         askStatus("Could not ask");
     }
     pthread_attr_destroy(&attributes);
+}
+
+void revived_friend_ask(const std::string& name)
+{
+    revived_friend_act("ask", name);
+}
+
+// the phone's More (roam_vita.cpp): remove or block a friend (op "remove" / "block", as nfsu2.xyz's Friends menu)
+extern "C" void revived_friend_drop(const char* op, const char* name)
+{
+    if (op && name && (!strcmp(op, "remove") || !strcmp(op, "block")))
+        revived_friend_act(op, name);
 }
 
 std::string revived_friend_status(unsigned* version)
