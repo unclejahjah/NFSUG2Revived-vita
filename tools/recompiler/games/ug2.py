@@ -186,6 +186,9 @@ NATIVE_OVERRIDES = [
     # RideInfo::SetPart, RideInfo::UpdatePartsEnabled, RidePhysicsInfo::RebuildPhysicsInfo
     0x548010, 0x5593e0, 0x546520, 0x539b70, 0x5468a0, 0x5469f0, 0x521940, 0x5449c0, 0x55d0d0, 0x631d20, 0x61bcd0,
     0x5b4dc0,
+    # nfsu2.xyz's same weather for everyone in free roam (nfsu2-web overrides.c): the rain at a place reads a shared
+    # clock (src/ug2/native/sub_61e380.cpp)
+    0x61e380,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.
