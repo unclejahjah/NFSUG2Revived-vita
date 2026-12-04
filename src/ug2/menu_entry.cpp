@@ -499,6 +499,10 @@ void rowReact(win32::WinApplication* app, x86::CPU& cpu)
         options::cycle(g, i, message == Right ? 1 : -1);
         callGuest(app, cpu, rc::ld32(rc::ld32(row) + 0x40), row, { message });    // the game's blink
         setRowTexts(app, cpu, row);
+        if (options::itemRefreshesPage(g, i))
+            for (const reg32 other : s_rows)
+                if (other != row && isOurRow(other))
+                    setRowTexts(app, cpu, other);
         // the Car Shop's Stance page: moving a value turns the stance on, so the car shows it (not the Hood row's: the
         // hood off is the car's own, stance or not)
         if (s_stance && g == options::stanceGroup() && i > 0 && strcmp(options::itemLabel(g, i), "Hood") != 0 &&

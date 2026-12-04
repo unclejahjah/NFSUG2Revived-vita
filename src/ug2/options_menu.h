@@ -40,6 +40,8 @@ std::string itemValue(int g, int i);
 std::string itemText(int g, int i);
 // A group's heading row inside a page (System's Sound, Display, Performance; Social's): it sets nothing.
 bool itemIsHeading(int g, int i);
+// A step of this row changes what other rows of its page show (Social's quick chat Group row): set them all again.
+bool itemRefreshesPage(int g, int i);
 // A row that does something (the cloud saves): Cross runs it, its value says how it went, and actionVersion changes
 // with each new status.
 bool itemIsAction(int g, int i);

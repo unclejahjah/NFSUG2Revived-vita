@@ -93,7 +93,7 @@ static const Chord s_chords[] =
 {
     { Triangle,  0, -1, true,  false, -1 }, // text entry
     { DpadUp,    0, -1, false, true,  -1 }, // Vita Settings
-    // free roam's quick chat (scripts/NFSU2FreeRoam.ini Say1 to Say6)
+    // free roam's quick chat on Select's chords: slots 1-6 of QuickChatPhrases (scripts/NFSU2FreeRoam.ini)
     { DpadDown,  0, -1, false, false, 0 },
     { DpadLeft,  0, -1, false, false, 1 },
     { DpadRight, 0, -1, false, false, 2 },
@@ -139,6 +139,19 @@ void setQuickChatLive(uint64_t nowUs)
 static std::atomic<uint64_t> s_chatHeldSince{0};
 static std::atomic<bool> s_chatCloseWanted{false};
 static std::atomic<uint32_t> s_polls{0};
+
+static std::atomic<int> s_chatGroup{-1};
+static std::atomic<bool> s_chatPicker{false};
+
+int quickChatGroup()
+{
+    return s_chatGroup.load(std::memory_order_relaxed);
+}
+
+void setQuickChatPicker(bool on)
+{
+    s_chatPicker.store(on, std::memory_order_relaxed);
+}
 
 void closeQuickChat()
 {
@@ -352,6 +365,35 @@ void quickChatSlots(Input slots[7])
         if (int(input) != button && n < 6)
             slots[n++] = input;
     slots[6] = button == Triangle ? Friend[1] : Friend[0];
+}
+
+void quickChatKeys(QuickChatKeys* keys)
+{
+    const int button = quickChatButton();
+    const bool onPad = button == DpadUp || button == DpadRight || button == DpadDown || button == DpadLeft;
+    static const Input Pad[4] = { DpadUp, DpadRight, DpadDown, DpadLeft };
+    static const Input Face[4] = { Triangle, Circle, Cross, Square };
+    memcpy(keys->dir, onPad ? Face : Pad, sizeof(Pad));
+    if (onPad)
+    {
+        keys->addFriend = R;
+        keys->back = L;
+        return;
+    }
+    static const Input Friend[] = { Square, Triangle, Cross, R };
+    static const Input Back[] = { Circle, Cross, L };
+    for (Input input : Friend)
+        if (int(input) != button)
+        {
+            keys->addFriend = input;
+            break;
+        }
+    for (Input input : Back)
+        if (int(input) != button && input != keys->addFriend)
+        {
+            keys->back = input;
+            break;
+        }
 }
 
 // A flick past FlickOn moves the hat; re-arms under FlickOff.
@@ -881,6 +923,7 @@ Mapper::Mapper()
     ,   m_chatUsed(false)
     ,   m_chatSwallow(0)
     ,   m_chatOpen(false)
+    ,   m_chatGroup(-1)
     ,   m_chatPulseEndUs(0)
     ,   m_actHeldUs{}
     ,   m_steer(0.0f)
@@ -1055,7 +1098,7 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         if (chord->settings)
             state.openSettings = true;
         if (chord->say >= 0)
-            state.sayChord = chord->say;
+            state.sayChord = chord->say == 6 ? QuickChatAddFriend : chord->say;   // (Select's chords: slots 1-6)
         if (chord->input == L)
             s_showoffPresses.fetch_add(1, std::memory_order_relaxed);
     }
@@ -1091,19 +1134,47 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         }
         if (nowUs < m_chatPulseEndUs && !(inputs & key))
             chatPulse = key;
+        if (pressed & key)
+            m_chatGroup = -1;
         if (m_chatOpen)
         {
-            Input slots[7];
-            quickChatSlots(slots);
-            for (int i = 0; i < 7; ++i)
-                if (slots[i] != Input(chatButton) && (pressed & bit(slots[i])) && state.sayChord < 0)
+            // the four groups on dir[], then the open group's four phrases on the same keys (Jah 2026-12-04); in
+            // "Message who?" a direction picks the name shown on it
+            QuickChatKeys k;
+            quickChatKeys(&k);
+            const bool picker = s_chatPicker.load(std::memory_order_relaxed);
+            for (int d = 0; d < 4; ++d)
+            {
+                if (int(k.dir[d]) == chatButton || !(pressed & bit(k.dir[d])) || state.sayChord >= 0)
+                    continue;
+                m_chatUsed = true;
+                m_chatSwallow |= bit(k.dir[d]);
+                if (picker)
+                    state.sayChord = QuickChatPickName + d;
+                else if (m_chatGroup < 0)
+                    m_chatGroup = d;
+                else
                 {
-                    state.sayChord = i;
-                    m_chatUsed = true;
-                    m_chatSwallow |= bit(slots[i]);
+                    state.sayChord = m_chatGroup * 4 + d;
+                    m_chatGroup = -1;
                     if (!holdMode)
                         m_chatOpen = false;
                 }
+            }
+            if (!picker && m_chatGroup < 0 && int(k.addFriend) != chatButton && (pressed & bit(k.addFriend))
+                && state.sayChord < 0)
+            {
+                state.sayChord = QuickChatAddFriend;
+                m_chatUsed = true;
+                m_chatSwallow |= bit(k.addFriend);
+                if (!holdMode)
+                    m_chatOpen = false;
+            }
+            if (m_chatGroup >= 0 && int(k.back) != chatButton && (pressed & bit(k.back)))
+            {
+                m_chatGroup = -1;
+                m_chatSwallow |= bit(k.back);
+            }
             if (pressed & bit(Select))
             {
                 state.chatText = true;
@@ -1114,6 +1185,9 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
     }
     else
         m_chatOpen = false;                     // (not in free roam now, or quick chat on Select's chords)
+    if (!m_chatOpen)
+        m_chatGroup = -1;
+    s_chatGroup.store(m_chatGroup, std::memory_order_relaxed);
     // (what the HUD shows: the menu while it is open; Select's chords while Select is held)
     const bool chatHeld = (chatButton >= 0 && m_chatOpen) || (chatButton == -1 && select);
     if (!chatHeld)

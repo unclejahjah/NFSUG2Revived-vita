@@ -28,6 +28,8 @@ extern "C" void stance_reload(void);
 extern "C" void plates_reload(void);
 extern "C" int stance_menu_get(const char* key, char* out, int n);
 extern "C" void stance_menu_set(const char* key, const char* value);
+// quick chat's library (the numbers are nfsu2.xyz's wire numbers), its categories and the groups' names
+#include "../lib/winapi/revived/roam/phrases.h"
 
 namespace ug2 { namespace options {
 
@@ -41,7 +43,9 @@ namespace
 // Extra: Extra Options' settings file; its keys are "Section.Key" (a bare key is in [Gameplay]); a value of "" means
 // the key's line is removed, which leaves the game vanilla for it (as the start-up screen's Mods tab writes it).
 // Rep: the Visual Reputation Remover's own file (scripts/NFSU2VitaNoVisualRep.ini, [NFSU2]).
-enum Store { Cfg, Ini, Extra, Car, Rep };
+// Chat: Social's quick chat rows for one group at a time (chatValue, chatCycle): they show and change the .ini's
+// QuickChatPhrases and QuickChatGroups, kept on the hidden page QuickChatData.
+enum Store { Cfg, Ini, Extra, Car, Rep, Chat };
 // Action: a row that does something (the cloud saves'). Heading: a group's name inside a page, a row that sets nothing.
 enum Kind { Choice, Text, Secret, Action, Heading };
 
@@ -289,8 +293,13 @@ const Option NeonLevels[] = { { "1", "1.0 (the game's)" }, { "0", "Off" }, { "0.
 const Option HoldPress[] = { { "hold", "Hold" }, { "press", "Press" } };
 const Option ToggleHold[] = { { "toggle", "Toggle" }, { "hold", "Hold" } };
 
-// Quick chat's phrases (nfsu2.xyz's, src/lib/winapi/revived/roam/phrases.h) by their numbers: the common ones.
-const Option Phrases[] = { { "0", "Hey!" }, { "1", "Nice car!" }, { "2", "Thanks!" }, { "3", "Bye!" }, { "4", "Yes" }, { "5", "No" }, { "6", "Sorry!" }, { "7", "lol" }, { "8", "Follow me!" }, { "9", "Wait up!" }, { "10", "Let's go!" }, { "11", "Nice!" }, { "12", "Race?" }, { "13", "Join my race!" }, { "14", "gg" }, { "15", "One more?" }, { "16", "Yo!" }, { "17", "Hi all!" }, { "18", "Welcome!" }, { "19", "Welcome back!" }, { "20", "Long time no see!" }, { "21", "Good luck!" }, { "22", "Have fun!" }, { "23", "Gotta go!" }, { "24", "See you around!" }, { "25", "Good night!" }, { "26", "brb" }, { "27", "Back!" }, { "28", "Sure!" }, { "29", "Maybe" }, { "30", "Okay" }, { "31", "Nope" }, { "33", "On my way!" }, { "41", "ty" }, { "42", "np" }, { "44", "My bad!" } };
+// Quick chat (Jah 2026-12-04: nfsu2.xyz's sixteen in four groups of four): Social shows one group at a time, picked
+// on its Group row; its name and its four phrases (up, right, down, left) follow. The phrases' rows step through the
+// whole library (phrases.h), category by category.
+const Option ChatGroups[] = { { "0", "1 (Up)" }, { "1", "2 (Right)" }, { "2", "3 (Down)" }, { "3", "4 (Left)" } };
+const Option ChatNone[] = { { "", "" } };
+const char ChatDefaultPhrases[] = "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,152";
+const char ChatDefaultGroups[] = "hi,reply,drive,race";
 
 // Social: friends, then crews just beneath, then quick chat, each under its heading row.
 // (13 rows at most on a page: the game's options list draws no text past its 13th, 2026-11-26)
@@ -305,20 +314,26 @@ const Item Social[] = {
       "Each crew's colour in the order of Crews, 6 hex digits each, joined by commas (3cd2ff, ff4646)." },
     { "Quick chat", Cfg, "", Heading, nullptr, 0, "", 0, nullptr, nullptr },
     { "Quick chat", Ini, "QuickChat", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "Say a set phrase to the players near you: hold the quick chat button and press a phrase button. Theirs show "
-      "after their names, in every player's own language on nfsu2.xyz." },
-    { "Phrase 1", Ini, "Say1", Choice, OPTIONS(Phrases), "0", 0, nullptr,
-      "The quick chat phrase in slot 1 (see Quick chat button for its button)." },
-    { "Phrase 2", Ini, "Say2", Choice, OPTIONS(Phrases), "2", 0, nullptr,
-      "The quick chat phrase in slot 2 (see Quick chat button for its button)." },
-    { "Phrase 3", Ini, "Say3", Choice, OPTIONS(Phrases), "12", 0, nullptr,
-      "The quick chat phrase in slot 3 (see Quick chat button for its button)." },
-    { "Phrase 4", Ini, "Say4", Choice, OPTIONS(Phrases), "8", 0, nullptr,
-      "The quick chat phrase in slot 4 (see Quick chat button for its button)." },
-    { "Phrase 5", Ini, "Say5", Choice, OPTIONS(Phrases), "14", 0, nullptr,
-      "The quick chat phrase in slot 5 (see Quick chat button for its button)." },
-    { "Phrase 6", Ini, "Say6", Choice, OPTIONS(Phrases), "1", 0, nullptr,
-      "The quick chat phrase in slot 6 (see Quick chat button for its button)." },
+      "Say a set phrase to the players near you: press the quick chat button, a direction for a group, then a "
+      "direction for its phrase. Theirs show after their names, in every player's own language on nfsu2.xyz." },
+    { "Group", Chat, "group", Choice, OPTIONS(ChatGroups), "0", 0, nullptr,
+      "The group of four phrases the rows below show and change: each opens on its direction in the quick chat menu." },
+    { "Group name", Chat, "name", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's name in the quick chat menu (one of nfsu2.xyz's phrase categories)." },
+    { "Up", Chat, "0", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Up. Left and Right step through every phrase, category by category." },
+    { "Right", Chat, "1", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Right. Left and Right step through every phrase, category by category." },
+    { "Down", Chat, "2", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Down. Left and Right step through every phrase, category by category." },
+    { "Left", Chat, "3", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Left. Left and Right step through every phrase, category by category." },
+};
+
+// Quick chat's layout in the .ini, never shown (Social's Chat rows edit it)
+const Item QuickChatData[] = {
+    { "Quick chat phrases", Ini, "QuickChatPhrases", Text, nullptr, 0, ChatDefaultPhrases, 80, nullptr, nullptr },
+    { "Quick chat groups", Ini, "QuickChatGroups", Text, nullptr, 0, ChatDefaultGroups, 60, nullptr, nullptr },
 };
 
 const Item FreeRoam[] = {
@@ -523,11 +538,13 @@ const Page Pages[] = {
     { "Mods", OPTIONS(Mods) },
     // Pages past Vita Settings' own (groupCount leaves them out), edited from the game's own screens:
     { "Controller", OPTIONS(Controller) },   // rows on Options > Controls and its Sticks screen (controlsshell.cpp ControlsSettings)
-    { "Stance", OPTIONS(StanceShop) },   // the Car Shop's page, last
+    { "Stance", OPTIONS(StanceShop) },   // the Car Shop's page
+    { "Quick chat data", OPTIONS(QuickChatData) },   // never shown: Social's quick chat rows
 };
 const int PageCount = int(sizeof(Pages) / sizeof(Pages[0]));
-const int StancePage = PageCount - 1;
-const int ControllerPage = PageCount - 2;
+const int ChatDataPage = PageCount - 1;
+const int StancePage = PageCount - 2;
+const int ControllerPage = PageCount - 3;
 
 // Written when free roam is first turned on without an .ini: the PC mod's file with the Vita's defaults.
 const char FreeRoamSection[] = "FreeRoam";
@@ -565,14 +582,11 @@ const char IniTemplate[] =
     "; a line at the top of the screen when a player joins free roam, leaves or goes into a race (1 on, 0 off)\n"
     "Messages = 1\n"
     "\n"
-    "; quick chat (1 on, 0 off) and the phrase numbers of slots 1-6 (the cfg's quick_chat_button picks them)\n"
+    "; quick chat (1 on, 0 off); its sixteen phrases by their numbers, four groups of four (up, right, down,\n"
+    "; left), and the four groups' names (hi, reply, thanks, nice, drive, meet, race, react, help, quote)\n"
     "QuickChat = 1\n"
-    "Say1 = 0\n"
-    "Say2 = 2\n"
-    "Say3 = 12\n"
-    "Say4 = 8\n"
-    "Say5 = 14\n"
-    "Say6 = 1\n"
+    "QuickChatPhrases = 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,152\n"
+    "QuickChatGroups = hi,reply,drive,race\n"
     "\n"
     "; players you never see in free roam, nor they you: names as over cars, joined by commas (up to 32)\n"
     "Blocked =\n"
@@ -834,6 +848,120 @@ const Item& item(int g, int i)
     return Pages[g].items[i];
 }
 
+// ---- Quick chat's rows (Store Chat) -----------------------------------------------------------------------------------
+
+int s_chatGroup = 0;            // Social's Group row: the group its rows show (not saved)
+
+std::vector<std::string> chatWords(const std::string& v)
+{
+    std::vector<std::string> out;
+    std::string cur;
+    for (size_t i = 0; i <= v.size(); ++i)
+    {
+        const char c = i < v.size() ? v[i] : ',';
+        if (c == ',' || c == ' ' || c == '\t')
+        {
+            if (!cur.empty())
+                out.push_back(cur);
+            cur.clear();
+        }
+        else
+            cur += char(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    }
+    return out;
+}
+
+int chatCategory(const std::string& id)
+{
+    for (int c = 0; c < ROAM_PHRASE_CATS; ++c)
+        if (id == ROAM_PHRASE_CAT_IDS[c])
+            return c;
+    return -1;
+}
+
+// the .ini's sixteen and four as roam_vita.cpp reads them (not sixteen good numbers, or not four names: the default)
+void chatLayout(int phrases[16], int groups[4])
+{
+    std::vector<std::string> n = chatWords(s_values[ChatDataPage][0]);
+    bool good = n.size() == 16;
+    for (size_t i = 0; good && i < 16; ++i)
+    {
+        char* end = nullptr;
+        const long v = strtol(n[i].c_str(), &end, 10);
+        good = end && !*end && v >= 0 && v < ROAM_PHRASE_N;
+    }
+    if (!good)
+        n = chatWords(ChatDefaultPhrases);
+    for (int i = 0; i < 16; ++i)
+        phrases[i] = atoi(n[size_t(i)].c_str());
+    std::vector<std::string> g = chatWords(s_values[ChatDataPage][1]);
+    bool named = g.size() == 4;
+    for (size_t i = 0; named && i < 4; ++i)
+        named = chatCategory(g[i]) >= 0;
+    if (!named)
+        g = chatWords(ChatDefaultGroups);
+    for (int i = 0; i < 4; ++i)
+        groups[i] = chatCategory(g[size_t(i)]);
+}
+
+void chatStore(const int phrases[16], const int groups[4])
+{
+    std::string p, g;
+    for (int i = 0; i < 16; ++i)
+        p += (i ? "," : "") + std::to_string(phrases[i]);
+    for (int i = 0; i < 4; ++i)
+        g += std::string(i ? "," : "") + ROAM_PHRASE_CAT_IDS[groups[i]];
+    s_values[ChatDataPage][0] = p;
+    s_values[ChatDataPage][1] = g;
+}
+
+// the library in the rows' order: category by category, by number within one
+const std::vector<int>& chatOrder()
+{
+    static std::vector<int> order;
+    if (order.empty())
+        for (int c = 0; c < ROAM_PHRASE_CATS; ++c)
+            for (int i = 0; i < ROAM_PHRASE_N; ++i)
+                if (ROAM_PHRASE_CAT[i] == c)
+                    order.push_back(i);
+    return order;
+}
+
+std::string chatValue(const Item& it)
+{
+    if (!strcmp(it.key, "group"))
+        return ChatGroups[s_chatGroup].name;
+    int phrases[16], groups[4];
+    chatLayout(phrases, groups);
+    if (!strcmp(it.key, "name"))
+        return ROAM_PHRASE_CAT_NAMES[groups[s_chatGroup]];
+    const int p = phrases[s_chatGroup * 4 + atoi(it.key)];
+    return std::string(ROAM_PHRASES[p]) + "  (" + ROAM_PHRASE_CAT_NAMES[ROAM_PHRASE_CAT[p]] + ")";
+}
+
+void chatCycle(const Item& it, int delta)
+{
+    if (!strcmp(it.key, "group"))
+    {
+        s_chatGroup = (s_chatGroup + delta + 4) % 4;
+        return;
+    }
+    int phrases[16], groups[4];
+    chatLayout(phrases, groups);
+    if (!strcmp(it.key, "name"))
+        groups[s_chatGroup] = (groups[s_chatGroup] + delta + ROAM_PHRASE_CATS) % ROAM_PHRASE_CATS;
+    else
+    {
+        const std::vector<int>& order = chatOrder();
+        int& p = phrases[s_chatGroup * 4 + atoi(it.key)];
+        int at = 0;
+        while (at < int(order.size()) && order[size_t(at)] != p)
+            ++at;
+        p = order[size_t((at + delta + int(order.size())) % int(order.size()))];
+    }
+    chatStore(phrases, groups);
+}
+
 }
 
 void configure(const char* settingsPath, const char* gameFolder)
@@ -903,6 +1031,8 @@ void load()
                 else
                     v = "0";        // no .ini: free roam is off
             }
+            else if (it.store == Chat)
+                ;                   // shown from the hidden page's rows (chatValue)
             else if (it.store == Car)
             {
                 char value[16];
@@ -971,6 +1101,8 @@ bool save()
                 change.atDefault = setting && change.value == pf::defaultText(*setting);
                 changes.push_back(change);
             }
+            else if (it.store == Chat)
+                continue;
             else if (it.store == Car)
                 stance_menu_set(it.key, s_values[p][i].c_str());   // the car drawn with it at once
             else if (it.store == Extra)
@@ -1117,6 +1249,13 @@ bool itemIsText(int g, int i)
     return kind == Text || kind == Secret;
 }
 
+// Social's Group row: a step shows another group in the rows under it, so the page's rows are set again
+bool itemRefreshesPage(int g, int i)
+{
+    const Item& it = item(g, i);
+    return it.store == Chat && !strcmp(it.key, "group");
+}
+
 bool itemIsHeading(int g, int i)
 {
     return item(g, i).kind == Heading;
@@ -1163,6 +1302,8 @@ std::string itemValue(int g, int i)
     const std::string& v = s_values[g][i];
     if (it.kind == Heading)
         return "----------------";
+    if (it.store == Chat)
+        return chatValue(it);
     if (it.kind == Action)
         return s_lastAction == &it ? pf::cloud::status() : std::string("Press Cross");
     if (it.kind == Secret)
@@ -1205,6 +1346,11 @@ void cycle(int g, int i, int delta)
     const Item& it = item(g, i);
     if (it.kind != Choice)
         return;
+    if (it.store == Chat)
+    {
+        chatCycle(it, delta);
+        return;
+    }
     std::string& v = s_values[g][i];
     int o = optionIndex(it, v);
     o = o < 0 ? 0 : (o + delta + it.optionCount) % it.optionCount;

@@ -20,6 +20,7 @@ extern "C"
 {
 #include "horn.h"     // (C headers of nfsu2-web's, without their own extern "C")
 #include "carsfx.h"
+#include "phrases.h"  // (quick chat's library: the phrases' categories, the groups' names)
 }
 #include <lib/gamepad.h>
 #include <platform/time.h>
@@ -115,8 +116,6 @@ const struct { const char *name, *key, *def; } Opts[] = {
     { "NFSU2_ROAM_FLAG",        "Flag",        ""  },
     // the flags before the names drawn on this screen (1) or not (0): ours and everyone else's
     { "NFSU2_ROAM_SHOW_FLAGS",  "ShowFlags",   "1" },
-    // quick chat (settings.ini quick_chat): on or off, and the phrases of its six slots by their numbers (phrases.h);
-    // the cfg's quick_chat_button says which buttons they are (controls::quickChatSlots)
     // multiplayer races from free roam (roam_game.c mp_*): lobbies at the race markers, joined with the race's button
     // outruns between players (roam_game.c du_*): stay near another player and press Engage to challenge them
     { "NFSU2_ROAM_DUELS",       "Outruns",     "1" },
@@ -125,6 +124,11 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // career): always the race type's own ring, lobby or not
     { "NFSU2_ROAM_RACE_RINGS",  "RaceRings",   "1" },
     { "NFSU2_ROAM_SAY",         "QuickChat",   "1" },
+    // quick chat's sixteen phrases in four groups of four (nfsu2.xyz's settings.ini quick_chat_phrases and
+    // quick_chat_groups): the phrases' numbers (phrases.h) joined by commas, group by group, up, right, down, left;
+    // the groups' names (the library's categories: hi, reply, thanks, nice, drive, meet, race, react, help, quote)
+    { "NFSU2_ROAM_SAYS",        "QuickChatPhrases", "" },
+    { "NFSU2_ROAM_SAY_GROUPS",  "QuickChatGroups",  "" },
     // horns between players: yours (dual, single, truck, train, klaxon, cucaracha, clown, trombone, sputter; off: none,
     // the others' still heard), and the other players' engines, nitrous and hydraulics heard from their cars
     { "NFSU2_ROAM_HORN",        "Horn",        "dual" },
@@ -140,12 +144,6 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
     // license_plate, roam_core.c's HELLO, core 17): "" the game's own
     { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },
-    { "NFSU2_ROAM_SAY1",        "Say1",        "0"  },   // Hey!
-    { "NFSU2_ROAM_SAY2",        "Say2",        "2"  },   // Thanks!
-    { "NFSU2_ROAM_SAY3",        "Say3",        "12" },   // Race?
-    { "NFSU2_ROAM_SAY4",        "Say4",        "8"  },   // Follow me!
-    { "NFSU2_ROAM_SAY5",        "Say5",        "14" },   // gg
-    { "NFSU2_ROAM_SAY6",        "Say6",        "1"  },   // Nice car!
 };
 const int OptCount = int(sizeof(Opts) / sizeof(Opts[0]));
 std::string s_values[OptCount];
@@ -463,14 +461,82 @@ static const char* inputName(win32::controls::Input input)
     }
 }
 
-static const char* const SayKeys[6] = { "NFSU2_ROAM_SAY1", "NFSU2_ROAM_SAY2", "NFSU2_ROAM_SAY3",
-                                        "NFSU2_ROAM_SAY4", "NFSU2_ROAM_SAY5", "NFSU2_ROAM_SAY6" };
+// Quick chat's layout (QuickChatPhrases, QuickChatGroups): sixteen phrase numbers, slot = group * 4 + place, and
+// the four groups' categories (ROAM_PHRASE_CAT_IDS); missing or not sixteen good numbers, nfsu2.xyz's default
+// (phrases.ts DEFAULT_PHRASES, DEFAULT_GROUPS): the first fifteen and the countdown, Hi, Reply, Drive, Race.
+static int s_layout[16];
+static int s_groups[4];
+static bool s_layoutRead = false;
+
+static int phraseCategory(const char* name)
+{
+    for (int c = 0; c < ROAM_PHRASE_CATS; ++c)
+        if (!strcasecmp(name, ROAM_PHRASE_CAT_IDS[c]) || !strcasecmp(name, ROAM_PHRASE_CAT_NAMES[c]))
+            return c;
+    return -1;
+}
+
+// a list joined by commas (or blanks) into its words
+static std::vector<std::string> listWords(const char* v)
+{
+    std::vector<std::string> out;
+    std::string cur;
+    for (const char* p = v ? v : ""; ; ++p)
+    {
+        if (!*p || *p == ',' || *p == ' ' || *p == '\t')
+        {
+            if (!cur.empty())
+                out.push_back(cur);
+            cur.clear();
+            if (!*p)
+                break;
+        }
+        else
+            cur += *p;
+    }
+    return out;
+}
+
+static void readLayout()
+{
+    if (s_layoutRead)
+        return;
+    s_layoutRead = true;
+    for (int i = 0; i < 16; ++i)
+        s_layout[i] = i < 15 ? i : 152;
+    static const int Groups[4] = { 0, 1, 4, 6 };   // hi, reply, drive, race
+    memcpy(s_groups, Groups, sizeof(Groups));
+    const std::vector<std::string> nums = listWords(roam_opt("NFSU2_ROAM_SAYS"));
+    bool good = nums.size() == 16;
+    for (size_t i = 0; good && i < nums.size(); ++i)
+    {
+        char* end = nullptr;
+        const long n = strtol(nums[i].c_str(), &end, 10);
+        good = end && !*end && n >= 0 && n < ROAM_PHRASE_N;
+    }
+    if (good)
+        for (int i = 0; i < 16; ++i)
+            s_layout[i] = atoi(nums[size_t(i)].c_str());
+    const std::vector<std::string> names = listWords(roam_opt("NFSU2_ROAM_SAY_GROUPS"));
+    bool named = names.size() == 4;
+    for (size_t i = 0; named && i < 4; ++i)
+        named = phraseCategory(names[i].c_str()) >= 0;
+    if (named)
+        for (int i = 0; i < 4; ++i)
+            s_groups[i] = phraseCategory(names[size_t(i)].c_str());
+    roam_log("[roam] quick chat: %s phrases, %s groups", good ? "own" : "default", named ? "own" : "default");
+}
 
 static int slotPhrase(int slot)
 {
-    const char* v = roam_opt(SayKeys[slot]);
-    const int phrase = v && *v ? atoi(v) : -1;
-    return phrase >= 0 && phrase < 255 ? phrase : -1;
+    readLayout();
+    return slot >= 0 && slot < 16 ? s_layout[slot] : -1;
+}
+
+static const char* groupName(int g)
+{
+    readLayout();
+    return g >= 0 && g < 4 ? ROAM_PHRASE_CAT_NAMES[s_groups[g]] : "";
 }
 
 // The line at the top of free roam's HUD (roam_game.c du_hud): quick chat's choices while its button is held (after
@@ -575,6 +641,7 @@ int roam_host_chat_menu(const char** title, const char** keys, const char** text
     if (!open)
     {
         s_pickFriend = false;
+        win32::controls::setQuickChatPicker(s_pickFriend);
         s_menuOpenSeen = 0;
         return 0;
     }
@@ -582,43 +649,99 @@ int roam_host_chat_menu(const char** title, const char** keys, const char** text
     {
         s_menuOpenSeen = open;
         s_pickFriend = false;
+        win32::controls::setQuickChatPicker(s_pickFriend);
         askFriendList(now);
     }
-    win32::controls::Input slots[7];
-    win32::controls::quickChatSlots(slots);
-    const int button = win32::controls::quickChatButton();
-    const char* close = button >= 0 ? bindToken(win32::controls::Input(button)) : "Select";
+    using namespace win32::controls;
+    const int button = quickChatButton();
+    const char* close = button >= 0 ? bindToken(Input(button)) : "Select";
+    static const char* const Modes[] = { "toggle", "hold" };
+    const bool holdMode = pf::Config::getChoice("quick_chat_mode", Modes, 2, 0) == 1;
     int n = 0;
+    if (button < 0)
+    {
+        // Select's chords: slots 1-6 (the first group and two of the second) and Add friend, as before
+        Input slots[7];
+        quickChatSlots(slots);
+        if (s_pickFriend)
+        {
+            *title = "MESSAGE WHO?";
+            for (int i = 0; i < 4 && i < int(s_pickNames.size()) && n < max; ++i, ++n)
+            {
+                keys[n] = bindToken(slots[i]);
+                texts[n] = s_pickNames[size_t(i)].c_str();
+            }
+        }
+        else
+        {
+            *title = "QUICK CHAT";
+            for (int i = 0; i < 7 && n < max; ++i)
+            {
+                const char* text = i == 6 ? "Add friend" : roam_game_phrase(slotPhrase(i));
+                if (!text)
+                    continue;
+                keys[n] = bindToken(slots[i]);
+                texts[n] = text;
+                ++n;
+            }
+        }
+        snprintf(hint, size_t(hintSize), "Let go of Select to close");
+        return n;
+    }
+    QuickChatKeys k;
+    quickChatKeys(&k);
+    const int group = quickChatGroup();
+    static char s_title[24];
     if (s_pickFriend)
     {
         *title = "MESSAGE WHO?";
-        for (int i = 0; i < 6 && i < int(s_pickNames.size()) && n < max; ++i)
+        for (int d = 0; d < 4 && d < int(s_pickNames.size()) && n < max; ++d, ++n)
         {
-            keys[n] = bindToken(slots[i]);
-            texts[n] = s_pickNames[size_t(i)].c_str();
+            keys[n] = bindToken(k.dir[d]);
+            texts[n] = s_pickNames[size_t(d)].c_str();
+        }
+    }
+    else if (group < 0)
+    {
+        // the four groups, then Add friend
+        *title = "QUICK CHAT";
+        for (int d = 0; d < 4 && n < max; ++d, ++n)
+        {
+            keys[n] = bindToken(k.dir[d]);
+            texts[n] = groupName(d);
+        }
+        if (n < max)
+        {
+            keys[n] = bindToken(k.addFriend);
+            texts[n] = "Add friend";
             ++n;
         }
-        snprintf(hint, size_t(hintSize), "%s Close", close);
+    }
+    else
+    {
+        // the group open: its four phrases on the same keys
+        const char* name = groupName(group);
+        size_t c = 0;
+        for (; name[c] && c + 1 < sizeof s_title; ++c)
+            s_title[c] = char(name[c] >= 'a' && name[c] <= 'z' ? name[c] - 32 : name[c]);
+        s_title[c] = 0;
+        *title = s_title;
+        for (int d = 0; d < 4 && n < max; ++d)
+        {
+            const char* text = roam_game_phrase(slotPhrase(group * 4 + d));
+            if (!text)
+                continue;
+            keys[n] = bindToken(k.dir[d]);
+            texts[n] = text;
+            ++n;
+        }
+        snprintf(hint, size_t(hintSize), "%s Back     %s Close", bindToken(k.back), close);
         return n;
     }
-    *title = "QUICK CHAT";
-    for (int i = 0; i < 7 && n < max; ++i)
-    {
-        const char* text = i == 6 ? "Add friend" : roam_game_phrase(slotPhrase(i));
-        if (!text)
-            continue;
-        keys[n] = bindToken(slots[i]);
-        texts[n] = text;
-        ++n;
-    }
-    static const char* const Modes[] = { "toggle", "hold" };
-    const bool holdMode = pf::Config::getChoice("quick_chat_mode", Modes, 2, 0) == 1;
-    if (button >= 0 && holdMode)
+    if (holdMode)
         snprintf(hint, size_t(hintSize), "Let go to close     $BIND_SELECT$ Message");
-    else if (button >= 0)
-        snprintf(hint, size_t(hintSize), "%s Close     $BIND_SELECT$ Message", close);
     else
-        snprintf(hint, size_t(hintSize), "Let go of Select to close");
+        snprintf(hint, size_t(hintSize), "%s Close     $BIND_SELECT$ Message", close);
     return n;
 }
 
@@ -694,6 +817,7 @@ static bool startMessage(const std::string& name)
     snprintf(title, sizeof title, "Message %s", name.c_str());
     win32::controls::closeQuickChat();
     s_pickFriend = false;
+    win32::controls::setQuickChatPicker(s_pickFriend);
     if (!win32::Gamepad::requestText(title, "", uint32_t(MessageMax), false))
     {
         chatAdd("", "The keyboard is busy: try again", 3);
@@ -724,8 +848,9 @@ static void chatText()
     }
     else
     {
-        s_pickNames.assign(friends.begin(), friends.begin() + long(std::min<size_t>(6, friends.size())));
+        s_pickNames.assign(friends.begin(), friends.begin() + long(std::min<size_t>(4, friends.size())));
         s_pickFriend = true;
+        win32::controls::setQuickChatPicker(s_pickFriend);
     }
 }
 
@@ -958,17 +1083,21 @@ int roam_host_say_pick(void)
     const int slot = win32::Gamepad::takeSayChord();
     if (s_pickFriend)
     {
-        if (slot >= 0 && slot < int(s_pickNames.size()))
-            startMessage(s_pickNames[size_t(slot)]);
+        // a name of "Message who?": on a direction (QuickChatPickName + d), or Select's chords' slots 1-4
+        const int pick = slot >= win32::controls::QuickChatPickName ? slot - win32::controls::QuickChatPickName
+                         : slot < 4 ? slot : -1;
+        if (pick >= 0 && pick < int(s_pickNames.size()))
+            startMessage(s_pickNames[size_t(pick)]);
         s_pickFriend = slot < 0 && win32::controls::quickChatHeldSince();
+        win32::controls::setQuickChatPicker(s_pickFriend);
         return -1;
     }
-    if (slot == 6)
+    if (slot == win32::controls::QuickChatAddFriend)
     {
         friendAdd();
         return -1;
     }
-    if (slot < 0 || slot > 5)
+    if (slot < 0 || slot >= win32::controls::QuickChatSlots)
         return -1;
     return slotPhrase(slot);
 }

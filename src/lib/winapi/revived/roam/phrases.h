@@ -1,7 +1,11 @@
 /* Quick chat's phrases by their number on the wire, from nfsu2-web web/src/app/phrases.ts (English; the numbers are
- * the protocol, only ever added at the end).  Generated 2026-11-22 from its last commit 9e02302. */
+ * the protocol, only ever added at the end), each with its category (the library's CATS: also the names a group of
+ * four can take).  Generated 2026-12-04 from its last commit 9e02302: 0-163, the film quotes 154-163 included. */
 #pragma once
-#define ROAM_PHRASE_N 154
+#define ROAM_PHRASE_N 164
+#define ROAM_PHRASE_CATS 10
+static const char *const ROAM_PHRASE_CAT_IDS[ROAM_PHRASE_CATS] = { "hi", "reply", "thanks", "nice", "drive", "meet", "race", "react", "help", "quote" };
+static const char *const ROAM_PHRASE_CAT_NAMES[ROAM_PHRASE_CATS] = { "Hi", "Reply", "Thanks", "Nice", "Drive", "Meet", "Race", "React", "Help", "Quotes" };
 static const char *const ROAM_PHRASES[ROAM_PHRASE_N] = {
     "Hey!",   /* 0 */
     "Nice car!",
@@ -157,4 +161,26 @@ static const char *const ROAM_PHRASES[ROAM_PHRASE_N] = {
     "On my phone!",
     "Countdown",
     "I need NOS!",
+    "Dude, I almost had you!",
+    "You almost had me?",
+    "Granny shifting, not double clutching like you should!",
+    "Nooo, Monica!",
+    "Ejecto seato, cuz!",
+    "Too soon, junior.",
+    "Don't leave town.",   /* 160 */
+    "Forget about it, cuh.",
+    "Donkey Kong?",
+    "What you running under that, man?",
+};
+/* each phrase's category, an index of ROAM_PHRASE_CAT_IDS */
+static const unsigned char ROAM_PHRASE_CAT[ROAM_PHRASE_N] = {
+    0, 3, 2, 0, 1, 1, 2, 1, 4, 4, 4, 3, 6, 6, 6, 6, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+    4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6,
+    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7,
+    7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+    7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 6, 8, 9, 9, 9, 9, 9, 9,
+    9, 9, 9, 9,
 };

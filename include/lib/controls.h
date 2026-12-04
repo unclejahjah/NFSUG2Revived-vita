@@ -211,7 +211,7 @@ struct State
     int         pov[HatCount];      // hats in hundredths of a degree, -1 centred
     bool        openIme;            // the on-screen keyboard chord was pressed
     bool        openSettings;       // the Vita Settings chord (Select + Up) was pressed
-    int         sayChord;           // quick chat: the slot 0-6 picked (quickChatSlots: 6 is add friend), -1 none
+    int         sayChord;           // quick chat: QuickChatPick (a slot 0-15, add friend, a "Message who?" name), -1 none
     bool        chatText;           // quick chat's menu open and Select pressed: a typed message (roam_vita.cpp)
 };
 
@@ -232,6 +232,7 @@ private:
     bool        m_chatUsed;         // a phrase was picked during this press
     uint32_t    m_chatSwallow;      // phrase buttons pressed with it, kept from the game until released
     bool        m_chatOpen;         // quick chat's menu is open (a press of its button opens it, the next closes it)
+    int         m_chatGroup;        // ...and its group open (0-3), -1 while it shows the four groups
     uint64_t    m_chatPulseEndUs;   // quick_chat_mode=hold: a short tap of the chat button reaches the game until then
     uint64_t    m_actHeldUs[InputCount];    // hold_binds: since when each held-only input has been down (0 up)
     float       m_steer;            // steering=digital: the left stick's ramped X position
@@ -274,6 +275,28 @@ int quickChatButton();
 // Free roam proper (driving, quick chat on) says so each frame, with pf::ticksUs(): only then is the button taken.
 void setQuickChatLive(uint64_t nowUs);
 void quickChatSlots(Input slots[7]);
+// Quick chat's sixteen phrases in four groups of four (nfsu2.xyz's layout, Jah 2026-12-04): its button opens the
+// groups, a direction opens one, the same direction again says that phrase. dir[] in the order up, right, down, left:
+// the D-pad, or the face buttons (Triangle, Circle, Cross, Square) when the button is on the D-pad. addFriend adds the
+// player nose to nose (the groups' page), back leaves an open group.
+struct QuickChatKeys
+{
+    Input dir[4];
+    Input addFriend;
+    Input back;
+};
+void quickChatKeys(QuickChatKeys* keys);
+// What State::sayChord holds: a slot (group * 4 + place), or one of these
+enum QuickChatPick
+{
+    QuickChatSlots      = 16,
+    QuickChatAddFriend  = 16,
+    QuickChatPickName   = 20,   // 20-23: the "Message who?" name on dir[0..3] (setQuickChatPicker)
+};
+// The menu's group open now (0-3), -1 for the four groups' page
+int quickChatGroup();
+// roam_vita.cpp: the menu shows "Message who?", so a direction picks a name (QuickChatPickName + d)
+void setQuickChatPicker(bool on);
 // Since when quick chat's menu has been open in free roam (pf::ticksUs), 0 when it is closed. Its button opens it and
 // closes it again (Jah 2026-12-01: a toggle, not held); a phrase picked closes it too.
 uint64_t quickChatHeldSince();
