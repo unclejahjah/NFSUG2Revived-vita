@@ -28,6 +28,7 @@ RETURN_ADDRESS_SITES = [
     0x581475,   # GameLoop's second debug hook call (0x4022C0): free roam (src/ug2/freeroam.cpp), as NFSU2FreeRoam.asi
     0x6370de, 0x63716b,   # the stock parts' (0x637040) calls of UpdatePartsEnabled: skipped while free roam builds a car
     0x6005db,   # Player::Update's HUD step (0x600590) calling the HUD update 0x4EC5A0: free roam's names over the cars
+    0x600595,   # ... and its call of the HUD parts' bits 0x600090: the Bank and the top-left box only when they say something
 ]
 
 # Guest functions replaced by hand-written native code (native::sub_<address>, src/ug2/native.cpp).
@@ -200,6 +201,9 @@ NATIVE_OVERRIDES = [
     # nfsu2.xyz's hidden vinyl category after Sponsor (nfsu2-web vinylcat.c, src/ug2/native/sub_545920.cpp): the shop's
     # category add
     0x545920,
+    # nfsu2.xyz's Bank and top-left box only when they say something (nfsu2-web hudbank.c, src/ug2/native/sub_600090.cpp):
+    # the HUD parts' bits
+    0x600090,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.
