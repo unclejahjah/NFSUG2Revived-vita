@@ -197,6 +197,9 @@ NATIVE_OVERRIDES = [
     # and the profile's loads, the shop's buys, the help bar's button text, UI_CareerCarSelect's messages
     0x503510, 0x503680, 0x5035c0, 0x5162d0, 0x534850, 0x525ed0, 0x526970, 0x53feb0, 0x52a5d0, 0x516480, 0x532830,
     0x551320, 0x532cf0, 0x52a280, 0x52a4c0, 0x516850, 0x5344d0, 0x547570, 0x52d330, 0x4dfc50,
+    # nfsu2.xyz's hidden vinyl category after Sponsor (nfsu2-web vinylcat.c, src/ug2/native/sub_545920.cpp): the shop's
+    # category add
+    0x545920,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.
