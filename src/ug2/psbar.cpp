@@ -15,6 +15,9 @@
 #include <string>
 #include <vector>
 
+// The phone's pages of ours (revived/roam/phone_vita.c): their prompts in place of the SMS screen's own
+extern "C" int phone_prompts(const char** token, const char** word, float* x, int max) __attribute__((weak));
+
 namespace ug2 { namespace psbar {
 
 namespace
@@ -51,6 +54,7 @@ Prompt s_items[ItemCount];
 bool s_pairShown[LayoutCount][ItemCount] = {};
 reg32 s_switcherSaved = 0;
 int s_applied = -1;
+std::string s_screen;
 
 std::string readString(reg32 address)
 {
@@ -204,6 +208,16 @@ void setX(reg32 object, float x)
     }
 }
 
+void setY(reg32 object, float y)
+{
+    const reg32 data = rc::ld32(object + DataOffset);
+    if (data && rc::ldf32a(data + DataX + 4) != y)
+    {
+        rc::stf32a(data + DataX + 4, y);
+        rc::st32(object + ObjectFlags, rc::ld32(object + ObjectFlags) | DirtyFlag);
+    }
+}
+
 void hidePairs(win32::WinApplication* app, x86::CPU& cpu, reg32 package, const bool keep[LayoutCount][ItemCount])
 {
     for (int layout = 0; layout < LayoutCount; ++layout)
@@ -234,6 +248,8 @@ bool showPair(win32::WinApplication* app, x86::CPU& cpu, reg32 package, int item
     const float left = pairLeft(slot.x, word.size());
     setX(icon, left);
     setX(text, left + PairGap);
+    setY(icon, slot.iconY);   // (the phone's prompts may have moved it: showPhone)
+    setY(text, slot.y);
     call(app, cpu, ShowObject, { icon });
     call(app, cpu, ShowObject, { text });
     s_pairShown[s_layout][item] = true;
@@ -254,9 +270,56 @@ void bank(reg32 bar, bool panelRow)
     s_switcherSaved = next.saved;
 }
 
+// The phone's own prompts (phone_prompts), each at its own middle on the In_Game row: the baked pairs of In_Game, then
+// Pause_Options' for a fourth (moved to the row); false when the phone has none (the game's pages)
+bool showPhone(win32::WinApplication* app, x86::CPU& cpu, reg32 package)
+{
+    if (!phone_prompts || s_layout != LayoutInGame || !sameName(s_screen.c_str(), "UI_SMS_Mailbox.fng"))
+        return false;
+    const char* token[ItemCount] = {};
+    const char* word[ItemCount] = {};
+    float x[ItemCount] = {};
+    const int n = phone_prompts(token, word, x, ItemCount);
+    if (n <= 0)
+        return false;
+    const Slot& row = s_inGame.slots[LayoutInGame][0];
+    static const int Pairs[][2] = { { LayoutInGame, 0 }, { LayoutInGame, 2 }, { LayoutInGame, 1 }, { LayoutPauseOptions, 0 },
+                                    { LayoutPauseOptions, 2 }, { LayoutPauseOptions, 1 } };
+    bool keep[LayoutCount][ItemCount] = {};
+    int at = 0;
+    for (int i = 0; i < n && row.baked; ++i)
+    {
+        for (; at < int(sizeof Pairs / sizeof Pairs[0]); ++at)
+        {
+            const int layout = Pairs[at][0], item = Pairs[at][1];
+            if (!s_inGame.slots[layout][item].baked)
+                continue;
+            const reg32 icon = find(app, cpu, package, pairIcon(layout, item)), text = find(app, cpu, package, pairWord(layout, item));
+            if (!icon || !text)
+                continue;
+            writeText(app, cpu, icon, std::string("$") + token[i] + "$", "phone icon");
+            writeText(app, cpu, text, word[i], "phone word");
+            const float left = pairLeft(x[i], strlen(word[i]));
+            setX(icon, left);
+            setX(text, left + PairGap);
+            setY(icon, row.iconY);
+            setY(text, row.y);
+            call(app, cpu, ShowObject, { icon });
+            call(app, cpu, ShowObject, { text });
+            s_pairShown[layout][item] = keep[layout][item] = true;
+            ++at;
+            break;
+        }
+    }
+    hidePairs(app, cpu, package, keep);
+    return true;
+}
+
 // Prompts in the panel's button row; no bar.
 void showInGame(win32::WinApplication* app, x86::CPU& cpu, reg32 package)
 {
+    if (showPhone(app, cpu, package))
+        return;
     bool keep[LayoutCount][ItemCount] = {};
     bool used[ItemCount] = {};
     std::string line;
@@ -351,6 +414,7 @@ void beforeFill(win32::WinApplication* app, x86::CPU& cpu)
                             [&](uint32_t bit) { return originalBit(app, cpu, BitText, bit); });
     rc::st32(cpu.esp + 4, 0);
     s_panelRow = panelRowScreen(screen.c_str()) && s_inGame.pairs;
+    s_screen = screen;
     s_layout = layoutOf(flags);
     if (s_panelRow)
     {
@@ -471,6 +535,17 @@ void visibility(win32::WinApplication* app, x86::CPU& cpu, reg32 bar, bool show)
     call(app, cpu, ShowObject, { root });
     hideExtras(app, cpu, package);
     secondSlot(app, cpu, package, s_secondShown);
+}
+
+void refreshInGame(win32::WinApplication* app, x86::CPU& cpu)
+{
+    static const bool enabled = NFSU_DEV_BOOL("ps2_prompts", true) && !NFSU_DEV_BOOL("boot_race", false);
+    const reg32 bar = enabled ? rc::ld32(BarObject) : 0;
+    if (!bar || !rc::ld32(bar + 4) || !s_panelRow || !rc::ld8(bar + BarShown))
+        return;
+    const x86::CPU saved = cpu;
+    showInGame(app, cpu, rc::ld32(bar + 4));
+    cpu = saved;
 }
 
 void frame(win32::WinApplication* app, x86::CPU& cpu)

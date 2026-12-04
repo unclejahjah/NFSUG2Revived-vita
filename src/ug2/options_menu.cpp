@@ -26,6 +26,7 @@ std::string revived_friend_status(unsigned* version);
 // src/lib/winapi/revived/roam/stance_vita.c: the stance read from the .ini again at the next car drawn
 extern "C" void stance_reload(void);
 extern "C" void plates_reload(void);
+extern "C" void roam_host_opt_set(const char* key, const char* value);   // roam_vita.cpp: an .ini row read live
 extern "C" int stance_menu_get(const char* key, char* out, int n);
 extern "C" void stance_menu_set(const char* key, const char* value);
 // quick chat's library (the numbers are nfsu2.xyz's wire numbers), its categories and the groups' names
@@ -385,6 +386,9 @@ const Item FreeRoamExtras[] = {
     { "Show-off", Ini, "ShowOff", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "With the car standing, Select + L opens the hood, then the trunk, the doors, all, and closes them. Players "
       "near you see them open, and you see theirs." },
+    { "Drift angle meter", Ini, "DriftAngle", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
+      "The Angle row in drift mode's box: how far the nose points off the way the car travels, and where the front "
+      "wheels point." },
     // NFSU2 Extra Options' drift settings (every drift, not only free roam's; read at start-up)
     { "Drift multiplier limit", Extra, "Drift.MaximumMultiplier", Choice, OPTIONS(DriftMultipliers), "", 0, nullptr,
       "Highest drift multiplier, x1 to x9 (Extra Options). Heights drift races' set scores are scaled to match." },
@@ -1408,6 +1412,12 @@ bool applyLive(int g, int i)
     if (it.store == Ini && !strcmp(it.key, "Plate"))
     {
         plates_reload();
+        return true;
+    }
+    // ...and drift mode's angle row (roam_game.c looks at it every 2 s)
+    if (it.store == Ini && !strcmp(it.key, "DriftAngle"))
+    {
+        roam_host_opt_set(it.key, s_values[g][i].c_str());
         return true;
     }
     if (it.store == Car)

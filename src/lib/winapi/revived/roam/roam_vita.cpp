@@ -147,6 +147,8 @@ const struct { const char *name, *key, *def; } Opts[] = {
     { "NFSU2_UNIQUES_AFTER_CALEB", "UniquesAfterCaleb", "1" },
     { "NFSU2_PAUSE_SAVE",       "PauseSave",   "1" },
     { "NFSU2_GARAGE_SLOTS",     "GarageSlots", "1" },
+    // drift mode's angle row, last in its box (nfsu2.xyz's drift angle meter)
+    { "NFSU2_ROAM_DRIFT_ANGLE", "DriftAngle",  "1" },
     // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
     // license_plate, roam_core.c's HELLO, core 17): "" the game's own
     { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },
@@ -268,6 +270,14 @@ bool optOn(const char* v)
 
 extern "C"
 {
+
+// Vita Settings changed a row read where it is used (options_menu.cpp applyLive): its .ini key's value now
+extern "C" void roam_host_opt_set(const char* key, const char* value)
+{
+    for (int i = 0; i < OptCount; ++i)
+        if (!strcmp(Opts[i].key, key))
+            s_values[i] = value ? value : "";
+}
 
 const char* roam_opt(const char* name)
 {
@@ -780,6 +790,53 @@ void roam_host_said(const char* json)
     chatAdd(me == "1" ? "You" : jsonField(json, "name"), text, me == "1" ? 2 : 0);
 }
 
+// friends' messages kept for the phone's Inbox (phone_vita.c), oldest first, under s_chatLock
+struct Mail
+{
+    std::string from, body;
+    uint32_t id;
+    bool read;
+};
+static const size_t MailMax = 20;
+static std::vector<Mail> s_mail;
+static uint32_t s_mailId;
+
+// the phone's Inbox: message i (0 the newest): its sender, text, id and whether it was seen; 0 past the last
+extern "C" int roam_host_mail(int i, char* from, int fromSize, char* body, int bodySize, uint32_t* id, int* read)
+{
+    pthread_mutex_lock(&s_chatLock);
+    const bool ok = i >= 0 && size_t(i) < s_mail.size();
+    if (ok)
+    {
+        const Mail& m = s_mail[s_mail.size() - 1 - size_t(i)];
+        snprintf(from, size_t(fromSize), "%s", m.from.c_str());
+        snprintf(body, size_t(bodySize), "%s", m.body.c_str());
+        *id = m.id;
+        *read = m.read;
+    }
+    pthread_mutex_unlock(&s_chatLock);
+    return ok;
+}
+// ...all seen (the Inbox showed them), and one deleted (Square)
+extern "C" void roam_host_mail_seen(void)
+{
+    pthread_mutex_lock(&s_chatLock);
+    for (Mail& m : s_mail)
+        m.read = true;
+    pthread_mutex_unlock(&s_chatLock);
+}
+extern "C" void roam_host_mail_drop(uint32_t id)
+{
+    pthread_mutex_lock(&s_chatLock);
+    for (size_t i = 0; i < s_mail.size(); ++i)
+        if (s_mail[i].id == id)
+        {
+            s_mail.erase(s_mail.begin() + long(i));
+            break;
+        }
+    pthread_mutex_unlock(&s_chatLock);
+}
+
 // revived_link.cpp: a friend's typed message (one that waited comes with the list)
 void roam_host_friend_mail(const char* from, const char* body)
 {
@@ -789,6 +846,9 @@ void roam_host_friend_mail(const char* from, const char* body)
     pthread_mutex_lock(&s_chatLock);
     s_replyTo = from;
     s_replyAt = pf::ticksUs();
+    s_mail.push_back({ from, body, ++s_mailId, false });
+    while (s_mail.size() > MailMax)
+        s_mail.erase(s_mail.begin());
     pthread_mutex_unlock(&s_chatLock);
     roam_log("[roam] chat: a message from %s (%u characters)", from, unsigned(strlen(body)));
 }
@@ -905,6 +965,74 @@ extern "C" int roam_host_friend_names(char (*out)[33], int max)
 extern "C" int roam_host_message_to(const char* name)
 {
     return name && *name && startMessage(name) ? 1 : 0;
+}
+
+// The phone's Triangle on a player (phone_vita.c): an invite to the race lobby we host ({"t":"friend","op":"invite"},
+// as nfsu2.xyz's Friends menu sends it; the server's answer comes to roam_host_friend), and a friend's invite to theirs
+// ({"op":"invite"} with its lobby: roam_host_friend_invite), taken by Cross on their row of the phone's Friends.
+extern "C" int roam_game_phone_hosted(char* kind, int n, int* stage);
+static const uint64_t InviteUs = 60000000;   // an invite stays on their row this long (nfsu2.xyz: its line's time)
+struct Invite { std::string name; uint32_t host = 0, lobby = 0, race = 0; uint64_t until = 0; };
+static Invite s_invite;
+extern "C" int roam_host_invite(const char* name)
+{
+    if (!name || !*name)
+        return 0;
+    char kind[32];
+    int stage = 0;
+    if (!roam_game_phone_hosted(kind, sizeof kind, &stage))
+    {
+        chatAdd("", "Open a race lobby first, then invite", 3);
+        return 0;
+    }
+    const std::string msg = "{\"t\":\"friend\",\"op\":\"invite\",\"name\":" + jsonText(name) + ",\"kind\":" + jsonText(kind)
+                            + ",\"stage\":" + std::to_string(stage) + "}";
+    revived_link_control_send(msg.c_str());
+    roam_log("[roam] friends: inviting %s to our %s", name, kind);
+    return 1;
+}
+extern "C" void roam_host_friend_invite(const char* name, uint32_t host, uint32_t lobby, uint32_t race, const char* kind,
+                                        int n, int max)
+{
+    if (!name || !*name || !host || !lobby || !race)
+        return;
+    pthread_mutex_lock(&s_friendLock);
+    s_invite.name = name;
+    s_invite.host = host;
+    s_invite.lobby = lobby;
+    s_invite.race = race;
+    s_invite.until = nowUs() + InviteUs;
+    pthread_mutex_unlock(&s_friendLock);
+    char line[128];
+    snprintf(line, sizeof line, "%s invites you to their %s (%d/%d): phone, Friends, Cross on their name", name,
+             kind && *kind ? kind : "race", n, max);
+    chatAdd("", line, 3);
+    roam_log("[roam] friends: %s invites us to lobby %08x", name, unsigned(lobby));
+}
+// the phone's lines in the chat log (phone_vita.c: why Go to or Host could not), and how Remove and Block went
+// (revived_link.cpp's request thread)
+extern "C" void roam_host_chat_note(const char* text)
+{
+    if (text && *text)
+        chatAdd("", text, 3);
+}
+extern "C" void roam_host_friend_done(const char* text)
+{
+    roam_host_chat_note(text);
+    askFriendList(0);   // (the Friends page from the lists after it)
+}
+extern "C" int roam_host_invite_of(const char* name, uint32_t* host, uint32_t* lobby, uint32_t* race)
+{
+    pthread_mutex_lock(&s_friendLock);
+    const bool live = s_invite.until && nowUs() < s_invite.until && sameName(name, s_invite.name.c_str());
+    if (live)
+    {
+        *host = s_invite.host;
+        *lobby = s_invite.lobby;
+        *race = s_invite.race;
+    }
+    pthread_mutex_unlock(&s_friendLock);
+    return live ? 1 : 0;
 }
 
 // ---- notices: the page's lines over the game (a player joined free roam, left, went into a race; a lobby nearby)
@@ -1172,6 +1300,26 @@ void roam_host_friend(const char* op, const char* name, const char* st, const ch
             snprintf(line, sizeof line, "Message to %s not sent: %s", name, why);
         else
             snprintf(line, sizeof line, "%s is away: they get your message later", name);
+        chatAdd("", line, 3);
+    }
+    if (!strcmp(op, "invite") && *done)
+    {
+        // our invite's answer (friends.rs "invite"), worded as nfsu2.xyz's
+        char line[112];
+        if (!strcmp(done, "sent"))
+            snprintf(line, sizeof line, "Invite sent to %s", name);
+        else if (!strcmp(done, "away"))
+            snprintf(line, sizeof line, "%s isn't in free roam in your world now", name);
+        else if (!strcmp(done, "nolobby"))
+            snprintf(line, sizeof line, "Open a race lobby first, then invite");
+        else if (!strcmp(done, "full"))
+            snprintf(line, sizeof line, "Your race lobby is full");
+        else if (!strcmp(done, "claim"))
+            snprintf(line, sizeof line, "Claim your name (passphrase) to invite friends");
+        else if (!strcmp(done, "rate"))
+            snprintf(line, sizeof line, "Too many invites at once: try again in a moment");
+        else
+            snprintf(line, sizeof line, "%s can't be invited now", name);
         chatAdd("", line, 3);
     }
     if (!strcmp(op, "asks"))
