@@ -26,6 +26,7 @@
 
 #include "menu_entry.h"
 #include "options_menu.h"
+#include "careerxyz.h"
 
 #include <lib/file.h>
 #include <lib/gamepad.h>
@@ -542,6 +543,7 @@ void addOption(win32::WinApplication* app, x86::CPU& cpu)
     const bool pauseLast = item && rc::ld32(menu) == PauseMainClass && rc::ld32(item) == PlayerItem &&
                            options::enabled();
     s_addOption(app, cpu);
+    careerxyz::afterAddOption(app, cpu, menu, item);    // career free roam's pause menu: Save (nfsu2.xyz)
     // The race pause menu's options: Vita Settings after the game's last category.
     if (pauseLast && setText(app, cpu, LabelHash, "Vita Settings"))
     {

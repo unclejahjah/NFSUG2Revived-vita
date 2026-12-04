@@ -189,6 +189,9 @@ NATIVE_OVERRIDES = [
     # nfsu2.xyz's same weather for everyone in free roam (nfsu2-web overrides.c): the rain at a place reads a shared
     # clock (src/ug2/native/sub_61e380.cpp)
     0x61e380,
+    # nfsu2.xyz's unique parts in every car's shops after Caleb (nfsu2-web uniques.c): the shops' career check of a part
+    # (src/ug2/careerxyz.cpp)
+    0x515500,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.

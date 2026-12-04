@@ -113,8 +113,9 @@ int career_fe_active(const char *name){
     }
     return 0;
 }
-/* the pause menu's Save, or a save screen up (savegame.c: the port's own Save has no pending state here) */
-int savegame_busy(void){ return career_fe_active("MC_Main.fng"); }
+/* the pause menu's Save (src/ug2/careerxyz.cpp) running, or a save screen up (savegame.c) */
+int careerxyz_saving(void);
+int savegame_busy(void){ return careerxyz_saving() || career_fe_active("MC_Main.fng"); }
 
 /* ---- keys ------------------------------------------------------------------------------------- */
 void autotest_tap(unsigned dik, long frames){ (void)frames; roam_vita_tap(dik); }

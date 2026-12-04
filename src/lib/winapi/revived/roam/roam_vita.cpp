@@ -8,6 +8,7 @@
 // link (revived_link.cpp) carries to the server's switch and its free-roam hub, so the Vita meets the players of
 // nfsu2.xyz. That needs network=revived.
 #include <freeroam.h>
+#include <careerxyz.h>
 #include <tripcover.h>
 #include <controlspack.h>
 #include <winapi/revived.h>
@@ -141,6 +142,11 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // distance to the GPS destination under its arrow (gpsdistance.c)
     { "NFSU2_SHOW_HIDDEN_RACES", "HiddenRaces", "0" },
     { "NFSU2_GPS_DISTANCE",     "GpsDistance", "0" },
+    // nfsu2.xyz's career changes (src/ug2/careerxyz.cpp): unique parts for every car after Caleb, the pause menu's
+    // Save in career free roam, the garage's slots 6-10 and Trade Car
+    { "NFSU2_UNIQUES_AFTER_CALEB", "UniquesAfterCaleb", "1" },
+    { "NFSU2_PAUSE_SAVE",       "PauseSave",   "1" },
+    { "NFSU2_GARAGE_SLOTS",     "GarageSlots", "1" },
     // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
     // license_plate, roam_core.c's HELLO, core 17): "" the game's own
     { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },
@@ -1548,6 +1554,7 @@ void frame(win32::WinApplication* app, x86::CPU& cpu)
     if (!nfsu2_guest_base)
         nfsu2_guest_base = win32::g_guestBase;
     hiddenraces_frame();
+    careerxyz::frame();
     {
         win32::WinApplication* const app0 = s_app;
         x86::CPU* const cpu0 = s_cpu;
