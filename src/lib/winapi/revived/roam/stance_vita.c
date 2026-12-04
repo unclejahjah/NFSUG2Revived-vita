@@ -758,9 +758,14 @@ static void look_draw_begin(CPU *c){
             }
         }
     }
-    static uint32_t said_ri; static int said_w, said_h, said_hr;
-    if (ri != said_ri || nowing != said_w || rh != said_h || rhr != said_hr){
-        said_ri = ri; said_w = nowing; said_h = rh; said_hr = rhr;
+    /* once per car and change: several cars are drawn each frame (and each in more than one pass), so one "last said"
+     * logged two to four lines a frame (test38: 27,000 lines in half an hour, each to both logs) */
+    static struct { uint32_t ri; int w, h, hr; } said[16]; static unsigned said_next;
+    unsigned si = 0;
+    while (si < 16u && said[si].ri != ri) si++;
+    if (si == 16u){ si = said_next++ % 16u; said[si].ri = ri; said[si].w = -1; }
+    if (nowing != said[si].w || rh != said[si].h || rhr != said[si].hr){
+        said[si].w = nowing; said[si].h = rh; said[si].hr = rhr;
         fprintf(stderr, "[stance] f=%ld render info %08x: wing %s, ride height %+d/%+d mm%s%s\n", autotest_frame(), ri,
                 nowing ? "off" : "on", rh, rhr, (rh || rhr) && !L.place ? " (no place argument: not moved)" : "",
                 rh != rhr && L.place && !L.orient ? " (not pitched)" : "");
@@ -795,9 +800,12 @@ void hood_draw_begin(CPU *c){
             }
     }
     g_hood_forced = 1;
-    static uint32_t said_ri; static int said_how;
-    if (ri != said_ri || how != said_how){
-        said_ri = ri; said_how = how;
+    static struct { uint32_t ri; int how; } said[16]; static unsigned said_next;   /* once per car and change */
+    unsigned si = 0;
+    while (si < 16u && said[si].ri != ri) si++;
+    if (si == 16u){ si = said_next++ % 16u; said[si].ri = ri; said[si].how = -1; }
+    if (how != said[si].how){
+        said[si].how = how;
         fprintf(stderr, "[hood] f=%ld render info %08x: %s, engine model %s\n", autotest_frame(), ri,
                 how == 1 ? "our car, its hood off" : "no hood part (another player's)",
                 MR32(ri + RI_MODELS + 32u * ENGINE_SLOT) ? "there" : "NONE");

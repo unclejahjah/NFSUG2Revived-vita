@@ -289,25 +289,75 @@ static pthread_mutex_t s_qLock = PTHREAD_MUTEX_INITIALIZER;
 static char s_q[16384];
 static size_t s_qn;
 
+// NFSU2FreeRoam.log's lines wait here and a thread of their own writes them about once a second, so the game's thread
+// never waits on the memory card for this log. Before (to test38) the game's thread wrote them through a FILE: its
+// buffer went to the card every kilobyte or so, and each second's fflush too, from whichever thread logged; with a
+// line or two per frame (the stance's render info lines) that was a card write every few frames while the city
+// streamed from the same card. A full buffer drops lines (counted) rather than wait.
+static pthread_mutex_t s_fileLock = PTHREAD_MUTEX_INITIALIZER;
+static char s_fileBuf[64 * 1024];
+static size_t s_fileN;
+static unsigned s_fileDropped;
+static pf::Semaphore* s_fileSignal = nullptr;
+
+static int roam_log_writer(void*)
+{
+    static char out[sizeof(s_fileBuf)];
+    for (;;)
+    {
+        s_fileSignal->waitFor(1000);
+        pthread_mutex_lock(&s_fileLock);
+        const size_t n = s_fileN;
+        memcpy(out, s_fileBuf, n);
+        s_fileN = 0;
+        const unsigned dropped = s_fileDropped;
+        s_fileDropped = 0;
+        pthread_mutex_unlock(&s_fileLock);
+        if (!n && !dropped)
+            continue;
+        fwrite(out, 1, n, s_log);
+        if (dropped)
+            fprintf(s_log, "[roam] (%u lines not written here: this log's buffer was full)\n", dropped);
+        fflush(s_log);
+    }
+    return 0;
+}
+
 static void roam_write_line(const char* line)
 {
     // the game's thread and the network thread both log: one line at a time
     static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
-    static uint64_t s_flushed;
     pthread_mutex_lock(&s_lock);
     pf::logInfo("%s", line);
     if (!s_log && optOn(roam_opt("NFSU2_ROAM_LOG")))
+    {
         s_log = fopen(LogPath, "w");
+        if (s_log)
+        {
+            // below the game's thread (160), off its core
+            s_fileSignal = new pf::Semaphore("roam_log", 0);
+            pf::Thread* writer = new pf::Thread("roam_log", roam_log_writer, nullptr, 190, 16 * 1024,
+                                                pf::Thread::Cpu1 | pf::Thread::Cpu2);
+            writer->start();
+        }
+    }
     if (s_log)
     {
-        fprintf(s_log, "%s\n", line);
-        // (to the card at most once a second, not with every line: each flush waits on the card)
-        const uint64_t now = pf::ticksUs();
-        if (now - s_flushed >= 1000000)
+        const size_t n = strlen(line);
+        bool wake = false;
+        pthread_mutex_lock(&s_fileLock);
+        if (s_fileN + n + 1 <= sizeof(s_fileBuf))
         {
-            fflush(s_log);
-            s_flushed = now;
+            memcpy(s_fileBuf + s_fileN, line, n);
+            s_fileBuf[s_fileN + n] = '\n';
+            s_fileN += n + 1;
+            wake = s_fileN > sizeof(s_fileBuf) / 2;
         }
+        else
+            ++s_fileDropped;
+        pthread_mutex_unlock(&s_fileLock);
+        if (wake)
+            s_fileSignal->post();
     }
     pthread_mutex_unlock(&s_lock);
 }
