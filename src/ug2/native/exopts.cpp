@@ -58,19 +58,12 @@ void exoptsTrackAvailable(win32::WinApplication*, x86::CPU& cpu)
     cpu.esp += 12;
 }
 
-// The last vinyl category, then the hidden one (thiscall, three arguments).
+// The last vinyl category (thiscall, three arguments). ExtraOptions 5.1.0.1340 [Menu] ShowSpecialVinyls adds the
+// hidden one (0x1C) after it here; the port's own Special category (nfsu2.xyz's: native sub_545920 and
+// vinylcat_vita.c, for the cars that have such vinyls, without DEBUG VINYL) is added there already, and a second 0x1C
+// entry left one of the two out of reach (test38), so only Sponsor is added here.
 void exoptsVinylCategories(win32::WinApplication* app, x86::CPU& cpu)
 {
-    const reg32 screen = cpu.ecx;
-    sub_545920(app, cpu);
-    if (cpu.terminate)
-        return;
-    // ExtraOptions 5.1.0.1340 [Menu] ShowSpecialVinyls: VinylCategoryCodeCave, AddCustomElementToMenu(0x1C, ...)
-    push(cpu, 0xe79a53f8);
-    push(cpu, 0x93ec1ce9);
-    push(cpu, 0x1c);
-    cpu.esp -= 4;
-    cpu.ecx = screen;
     sub_545920(app, cpu);
 }
 
