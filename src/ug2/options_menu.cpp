@@ -217,6 +217,10 @@ const Item StanceShop[] = {
     // our license plate (plates_vita.c): one for every car, as nfsu2.xyz's; on your car at once, and friends see it
     { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
       "Up to 8 letters and digits on your plate, the same on every car. Players near you in free roam see it." },
+    // the Corolla's factory stickers (corolla_vita.c), as nfsu2.xyz's Decals entry; every Corolla on your screen
+    { "Corolla stickers", Ini, "CorollaStickers", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
+      "Off takes the Corolla's GT-S stripe and TWIN CAM 16 stickers off; its Toyota, Corolla and GT-S badges stay. "
+      "Every Corolla you see, from the next time it loads. Only on your screen." },
 };
 
 const Item Multiplayer[] = {
@@ -597,6 +601,8 @@ const char IniTemplate[] =
     "CarSounds = 1\n"
     "; your cars' stances (1 on), each set in Customize's Body Shop, Stance (kept beside the profile)\n"
     "Stance = 0\n"
+    "; the Corolla's GT-S stripe and TWIN CAM 16 stickers (1) or not (0), on your screen\n"
+    "CorollaStickers = 1\n"
     "\n"
     "; group size, you included (2..33), and friends' cars shown at once (0..5)\n"
     "MaxPlayers = 8\n"
@@ -1381,6 +1387,12 @@ bool applyLive(int g, int i)
     }
     if (it.store == Car)
         return true;        // (the page's car, drawn with it at once)
+    // ...and the Corolla's stickers: corolla_vita.c reads it as the next Corolla loads
+    if (it.store == Ini && !strcmp(it.key, "CorollaStickers"))
+    {
+        roam_host_opt_set(it.key, s_values[g][i].c_str());
+        return true;
+    }
     if (it.store == Ini)
     {
         for (const char* key : StanceKeys)

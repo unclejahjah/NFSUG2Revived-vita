@@ -143,6 +143,8 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
     // license_plate, roam_core.c's HELLO, core 17): "" the game's own
     { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },
+    // the Corolla's factory stickers (corolla_vita.c): 0 takes the GT-S stripe and TWIN CAM 16 off
+    { "NFSU2_COROLLA_STICKERS", "CorollaStickers", "1" },
 };
 const int OptCount = int(sizeof(Opts) / sizeof(Opts[0]));
 std::string s_values[OptCount];

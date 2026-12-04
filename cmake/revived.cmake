@@ -68,7 +68,7 @@ function(nfsu_revived_libraries out_var)
   set(drift_sources ${dir}/roam/drift.c)
   # ...and nfsu2.xyz's mods that need no free roam with others: Show Hidden Races (hiddenraces.c, the frame hook) and GPS
   # Distance (gpsdistance.c, the HUD hook), nfsu2-web's own; our license plate's text for the HELLO (plates_vita.c)
-  set(xyz_sources ${dir}/roam/vinylcat_vita.c ${dir}/roam/hudbank_vita.c ${dir}/roam/vinylpacks_vita.c ${dir}/roam/hiddenraces.c ${dir}/roam/gpsdistance.c ${dir}/roam/plates_vita.c ${dir}/roam/plate_image.c ${dir}/roam/phone_vita.c)
+  set(xyz_sources ${dir}/roam/vinylcat_vita.c ${dir}/roam/hudbank_vita.c ${dir}/roam/vinylpacks_vita.c ${dir}/roam/corolla_vita.c ${dir}/roam/hiddenraces.c ${dir}/roam/gpsdistance.c ${dir}/roam/plates_vita.c ${dir}/roam/plate_image.c ${dir}/roam/phone_vita.c)
   add_library(nfsu_revived STATIC
     ${c_sources}
     ${roam_sources}
