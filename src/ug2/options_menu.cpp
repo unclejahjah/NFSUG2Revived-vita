@@ -187,6 +187,17 @@ const Item Mods[] = {
       "roman01la, as on nfsu2.xyz). Read at start-up." },
 };
 
+// nfsu2.xyz's career settings ("More game settings" in the browser): Race again (careerxyz.cpp).
+const Option RaceAgainCounts[] = { { "1", "1" }, { "2", "2" }, { "3", "3 (the default)" }, { "4", "4" }, { "5", "5" },
+                                   { "6", "6" }, { "8", "8" } };
+const Item Career[] = {
+    { "Race again", Ini, "RaceAgain", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
+      "Races you won in the career's finished stages come back on the map, a few at a time, and winning one pays its "
+      "prize again (as on nfsu2.xyz). Answering No on a won race's card keeps it won. Read at start-up." },
+    { "Races back at a time", Ini, "RaceAgainCount", Choice, OPTIONS(RaceAgainCounts), "3", 0, nullptr,
+      "How many won races Race again puts back on the map at once; a new pick after each race. Read at start-up." },
+};
+
 // The Car Shop's Stance page (Customize, Body Shop, Stance after Rims: menu_entry.cpp): the stance of the car driven,
 // shown on it behind the rows, and the Mods page's switch. Not one of Vita Settings' pages.
 const Item StanceShop[] = {
@@ -521,7 +532,8 @@ struct Page
     int         count;
 };
 
-// The browser's Settings sections, the Vita's settings in each (Frame rate's one row is in Game). Ten at most: the
+// The browser's Settings sections, the Vita's settings in each (Frame rate's one row is in Game). Ten at most (Career
+// is the tenth): the
 // game's UI_OptionsMain shows 11 icons, and Save and Restart is the 11th (with 12 pages Mods and it were not shown).
 const Page Pages[] = {
     { "Multiplayer", OPTIONS(Multiplayer) },
@@ -533,6 +545,7 @@ const Page Pages[] = {
     { "Game", OPTIONS(Game) },
     { "Saves", OPTIONS(Saves) },
     { "Mods", OPTIONS(Mods) },
+    { "Career", OPTIONS(Career) },
     // Pages past Vita Settings' own (groupCount leaves them out), edited from the game's own screens:
     { "Controller", OPTIONS(Controller) },   // rows on Options > Controls and its Sticks screen (controlsshell.cpp ControlsSettings)
     { "Stance", OPTIONS(StanceShop) },   // the Car Shop's page
@@ -593,6 +606,11 @@ const char IniTemplate[] =
     "; destination under its arrow (1 on, 0 off)\n"
     "HiddenRaces = 0\n"
     "GpsDistance = 0\n"
+    "\n"
+    "; nfsu2.xyz's Race again: won races of the career's finished stages back on the map, a few at a time\n"
+    "; (RaceAgainCount, 1 to 8), their prize paid again (1 on, 0 off)\n"
+    "RaceAgain = 0\n"
+    "RaceAgainCount = 3\n"
     "\n"
     "; 1 = friends' cars are solid; 0 = ghost cars you drive through; none = traffic is a ghost too\n"
     "Collide = 0\n"

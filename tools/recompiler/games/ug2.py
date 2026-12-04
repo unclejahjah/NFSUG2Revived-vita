@@ -195,6 +195,9 @@ NATIVE_OVERRIDES = [
     # nfsu2.xyz's unique parts in every car's shops after Caleb (nfsu2-web uniques.c): the shops' career check of a part
     # (src/ug2/careerxyz.cpp)
     0x515500,
+    # nfsu2.xyz's Race again (src/ug2/careerxyz.cpp): the career's refresh of the open races, StartRace, the movie after
+    # a race, a race card's No
+    0x527d30, 0x541160, 0x513a50, 0x5138f0,
     # nfsu2.xyz's 10 garage slots and Trade Car (nfsu2-web garage.c, src/ug2/garage.cpp): the cars' finds, walk and count,
     # the race setups, new profile/career/slots, the stages, the profile's payload, its "anything to save?", the cars'
     # and the profile's loads, the shop's buys, the help bar's button text, UI_CareerCarSelect's messages

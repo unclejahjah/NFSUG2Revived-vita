@@ -141,6 +141,10 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // distance to the GPS destination under its arrow (gpsdistance.c)
     { "NFSU2_SHOW_HIDDEN_RACES", "HiddenRaces", "0" },
     { "NFSU2_GPS_DISTANCE",     "GpsDistance", "0" },
+    // nfsu2.xyz's Race again (careerxyz.cpp): won races of the career's finished stages back on the map, a few at a
+    // time (RaceAgainCount, 1 to 8), their prize paid again
+    { "NFSU2_RACE_AGAIN",       "RaceAgain",   "0" },
+    { "NFSU2_RACE_AGAIN_COUNT", "RaceAgainCount", "3" },
     // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
     // license_plate, roam_core.c's HELLO, core 17): "" the game's own
     { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },

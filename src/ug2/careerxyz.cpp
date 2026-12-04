@@ -16,10 +16,23 @@
 //    (0x7954F0, its action 0x4C26B0) with the game's own label MU_PAUSE_SAVE_GAME; its icon is the game's
 //    GENERIC_ICON_SAVE (0x228B7E32, a disc with an arrow going in: GlobalB's, which the pause menus have too), the Save
 //    icon of the game's other menus (Jah 2026-12-04; the crib's own is a front-end texture the world has not).
+//
+//  - Race again (nfsu2.xyz's race_again, "More game settings", off at first; their own, no public code: written here
+//    from its settings text and changelog), scripts/NFSU2FreeRoam.ini RaceAgain: races won in the career's finished
+//    stages come back on the map a few at a time, and winning one pays its prize again. The game's refresh of the open
+//    races (0x527D30, thiscall Career: the 64 slots at Career +0x71C8) offers only the current stage's (race +0x37)
+//    races not won; after it, up to RaceAgainCount won races of stages 1 to the one before are put in its free slots,
+//    a new pick at each refresh (after each race, each load). Nothing of the game's is taken off the map, so the
+//    other markers (the airport's among them) stay. A replay goes the game's own way: the card's Yes (0x499B50, its
+//    intro movie first where it has one, as Caleb's), StartRace (0x541160) keeps a won race's record won, a loss
+//    (0x528500) keeps it won, a win (0x541420) pays the race's cash again. After a replay the race's outro movie
+//    and the stage 2 Scene07 the game picks for a race of another stage (0x513A50) are left out. The card's No
+//    (0x5138F0, state 3 "declined") leaves a won race won: always, setting or not (no won race had a card before).
 #include "careerxyz.h"
 #include <platform/log.h>
 #include <recomp.h>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <strings.h>
 
@@ -29,12 +42,17 @@ int career_fe_active(const char* name);       // mp/mp_vita.c
 int mprace_car_ok(void);                      // mp/mprace.c: the career has a car of its own
 int roam_vita_in_lobby(void);                 // roam_game.c
 int travel_city(float p[3], uint16_t* h);    // travel_vita.c: on a race track's map, the city's place the car left
+const char* roam_opt(const char* name);       // roam_vita.cpp: the .ini's value
 }
 
 namespace ug2
 {
 
 void sub_515500_guest(win32::WinApplication* app, x86::CPU& cpu);
+void sub_527d30_guest(win32::WinApplication* app, x86::CPU& cpu);
+void sub_541160_guest(win32::WinApplication* app, x86::CPU& cpu);
+void sub_513a50_guest(win32::WinApplication* app, x86::CPU& cpu);
+void sub_5138f0_guest(win32::WinApplication* app, x86::CPU& cpu);
 
 namespace
 {
@@ -216,6 +234,124 @@ void replayAction(win32::WinApplication* app, x86::CPU& cpu)
     cpu.esp += 4 + 0x14;    // thiscall, 5 arguments
 }
 
+
+// ---- race again ------------------------------------------------------------------------------------------------------
+
+const reg32 Races         = 0x008383E0;   // the career's races, RaceSize each, [NRaces] of them
+const reg32 NRaces        = 0x008383E4;
+const reg32 RaceSize      = 0x88;
+const reg32 RaceHash      = 0x08;
+const reg32 RaceSuv       = 0x0D;         // 1: an SUV race (the game offers it only with an SUV)
+const reg32 RaceIcon      = 0x34;         // 2: offered by the refresh's own rules (0x513510)
+const reg32 RaceStage     = 0x37;         // signed byte: the stage it belongs to (0 the prologue)
+const reg32 RaceHidden    = 0x7F;
+const reg32 RaceSpecial   = 0x04CCE3E1;   // the one race the refresh never offers by itself
+const reg32 CareerStage   = 0x7AF8;       // the current stage
+const reg32 CareerOpen    = 0x71C8;       // the open races: 64 race pointers, 0 free
+const reg32 OpenSlots     = 64;
+const reg32 CareerRace    = 0x8730;       // the race being run
+const int   PickMax       = 3;            // "a few at a time"
+const int   EligibleMax   = 256;
+
+int s_againOn = -1;
+int s_againCount = PickMax;
+bool s_replay = false;                     // the race being run was won before it started
+uint32_t s_seed = 0x9E3779B9u;
+
+bool againOn()
+{
+    if (s_againOn < 0)
+    {
+        const char* v = roam_opt("NFSU2_RACE_AGAIN");
+        s_againOn = v && (!strcmp(v, "1") || !strcasecmp(v, "on") || !strcasecmp(v, "true"));
+        if (const char* n = roam_opt("NFSU2_RACE_AGAIN_COUNT"))
+        {
+            const int c = atoi(n);
+            if (c >= 1 && c <= 8)
+                s_againCount = c;
+        }
+        pf::logInfo("career: race again %s", s_againOn ? "on" : "off");
+    }
+    return s_againOn != 0;
+}
+
+// the race's record's state (1 won, 2 running, 3 declined, 4 lost), -1 none
+int recordState(reg32 hash)
+{
+    const reg32 n = rc::ld32(Career + CareerNEvents);
+    if (n > CareerMaxEvents)
+        return -1;
+    for (reg32 i = 0; i < n; ++i)
+    {
+        const reg32 r = Career + CareerEvents + 8 * i;
+        if (rc::ld32(r) == hash)
+            return rc::ld8(r + 6);
+    }
+    return -1;
+}
+
+void setRecordState(reg32 hash, uint8_t state)
+{
+    const reg32 n = rc::ld32(Career + CareerNEvents);
+    for (reg32 i = 0; i < n && n <= CareerMaxEvents; ++i)
+    {
+        const reg32 r = Career + CareerEvents + 8 * i;
+        if (rc::ld32(r) == hash)
+        {
+            rc::st8(r + 6, state);
+            return;
+        }
+    }
+}
+
+uint32_t nextRandom()
+{
+    s_seed ^= s_seed << 13;
+    s_seed ^= s_seed >> 17;
+    s_seed ^= s_seed << 5;
+    return s_seed;
+}
+
+// after the game's refresh: a few won races of the finished stages in the open races' free slots
+void offerAgain()
+{
+    if (rc::ld32(GameMode) != 1)
+        return;
+    const reg32 races = rc::ld32(Races), n = rc::ld32(NRaces);
+    const int stage = int(rc::ld32(Career + CareerStage));
+    if (!races || n > 1024 || stage < 2 || stage > 6 || !committed(races, n * RaceSize))
+        return;
+    reg32 eligible[EligibleMax];
+    int count = 0;
+    for (reg32 i = 0; i < n && count < EligibleMax; ++i)
+    {
+        const reg32 r = races + i * RaceSize;
+        const int s = int8_t(rc::ld8(r + RaceStage));
+        const reg32 h = rc::ld32(r + RaceHash);
+        if (s < 1 || s >= stage || rc::ld8(r + RaceHidden) || rc::ld8(r + RaceSuv) == 1 || rc::ld8(r + RaceIcon) == 2 ||
+            h == RaceSpecial || recordState(h) != 1)
+            continue;
+        bool open = false;
+        for (reg32 k = 0; k < OpenSlots && !open; ++k)
+            open = rc::ld32(Career + CareerOpen + 4 * k) == r;
+        if (!open)
+            eligible[count++] = r;
+    }
+    s_seed ^= s_frame * 2654435761u + 1;
+    int added = 0;
+    for (reg32 k = 0; k < OpenSlots && added < s_againCount && count > 0; ++k)
+    {
+        if (rc::ld32(Career + CareerOpen + 4 * k))
+            continue;
+        const int j = int(nextRandom() % uint32_t(count));
+        rc::st32(Career + CareerOpen + 4 * k, eligible[j]);
+        eligible[j] = eligible[--count];
+        ++added;
+    }
+    if (added)
+        pf::logInfo("career: race again, %d won race%s of stages 1-%d back on the map (%d more to come)", added,
+                    added == 1 ? "" : "s", stage - 1, count);
+}
 }
 
 namespace native
@@ -239,6 +375,58 @@ void sub_515500(win32::WinApplication* app, x86::CPU& cpu)
     }
 }
 
+
+// the career's refresh of the open races (thiscall Career): Race again's picks after the game's own
+void sub_527d30(win32::WinApplication* app, x86::CPU& cpu)
+{
+    sub_527d30_guest(app, cpu);
+    if (againOn())
+        offerAgain();
+}
+
+// StartRace (thiscall Career, race): a won race run again is a replay
+void sub_541160(win32::WinApplication* app, x86::CPU& cpu)
+{
+    const reg32 race = rc::ld32(cpu.esp + 4);
+    s_replay = false;
+    if (committed(race, RaceSize) && againOn())
+    {
+        const int s = int8_t(rc::ld8(race + RaceStage));
+        s_replay = s >= 1 && s < int(rc::ld32(Career + CareerStage)) && recordState(rc::ld32(race + RaceHash)) == 1;
+        if (s_replay)
+            pf::logInfo("career: race again, a replay of a stage %d race", s);
+    }
+    sub_541160_guest(app, cpu);
+}
+
+// after a race (thiscall Career, stage differs, movie name out; ret 8): its outro movie, or Scene07 in stage 2; none
+// after a replay
+void sub_513a50(win32::WinApplication* app, x86::CPU& cpu)
+{
+    if (s_replay && rc::ld32(Career + CareerRace))
+    {
+        s_replay = false;
+        cpu.eax &= ~0xFFu;
+        cpu.esp += 4 + 8;
+        return;
+    }
+    s_replay = false;
+    sub_513a50_guest(app, cpu);
+}
+
+// a race card's No (thiscall Career, race; ret 4): the race's record "declined" (3); a won race stays won
+void sub_5138f0(win32::WinApplication* app, x86::CPU& cpu)
+{
+    const reg32 race = rc::ld32(cpu.esp + 4);
+    const reg32 h = committed(race, RaceSize) ? rc::ld32(race + RaceHash) : 0;
+    const bool won = h && recordState(h) == 1;
+    sub_5138f0_guest(app, cpu);
+    if (won)
+    {
+        setRecordState(h, 1);
+        pf::logInfo("career: a won race's card answered No, still won");
+    }
+}
 }
 
 namespace careerxyz
