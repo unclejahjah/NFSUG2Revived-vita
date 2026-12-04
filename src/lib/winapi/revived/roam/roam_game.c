@@ -13772,3 +13772,10 @@ void roam_game_plate_changed(const char *plate){
     roam_plat_unlock();
     rlog("[roam] f=%ld my plate: %s\n", rh_frame(), plate && plate[0] ? plate : "the game's own");
 }
+#if MPRACES
+/* src/ug2/careerxyz.cpp (the pause menu's Save, on the Vita: roam_game_in_lobby above is not in the Windows
+ * plugin's build): in a race lobby, its trip out of free roam could start at any moment */
+int roam_vita_in_lobby(void){ return g_mp.st != MP_IDLE; }
+#else
+int roam_vita_in_lobby(void){ return 0; }
+#endif

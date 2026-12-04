@@ -27,7 +27,7 @@ extern "C"
 const char* roam_opt(const char* name);       // roam_vita.cpp: the .ini's value
 int career_fe_active(const char* name);       // mp/mp_vita.c
 int mprace_car_ok(void);                      // mp/mprace.c: the career has a car of its own
-int roam_game_in_lobby(void);                 // roam_game.c
+int roam_vita_in_lobby(void);                 // roam_game.c
 }
 
 namespace ug2
@@ -156,7 +156,7 @@ const char* notNow()
         return "no profile loaded";
     if (!mprace_car_ok())
         return "no car of the career's own yet";
-    if (roam_game_in_lobby())
+    if (roam_vita_in_lobby())
         return "in a race lobby";
     if (s_save.pending || career_fe_active("MC_Main.fng"))
         return "a save runs";
