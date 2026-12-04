@@ -1,13 +1,13 @@
 // nfsu2.xyz's career changes on the Vita (Jah 2026-12-04, batch 3), from nfsu2-web's runtime (th0mk/nfsu2-web
-// @9e02302, MIT), each switched by scripts/NFSU2FreeRoam.ini (Vita Settings, Career):
+// @9e02302, MIT), always on as there (Jah 2026-12-04 took their Vita Settings rows out):
 //
-//  - UniquesAfterCaleb (uniques.c): once Caleb is beaten, the unique visual parts (the wide body kits and the other
+//  - Unique parts after Caleb (uniques.c): once Caleb is beaten, the unique visual parts (the wide body kits and the other
 //    rewards of the stages' outruns) are in every career car's shops. The game gives each to the one car driven to
 //    its star and opens them all after Caleb only in Customize mode. 0x515500(filter, slot, part), the career's half
 //    of the shops' IsUnlocked (0x52A010), here also says yes to a level-4 part (byte +5's top 3 bits) asked with the
 //    stage's bit (4) once stage 5's final event (stage 5's stage info [0x86262C] +0x28) is won.
 //
-//  - PauseSave (savegame.c): career free roam's pause menu gets Save after Return to Explore Mode: the car's place and
+//  - Save in the pause menu (savegame.c): career free roam's pause menu gets Save after Return to Explore Mode: the car's place and
 //    heading go where leaving free roam keeps them (Career 0x85AD40 +0x8750 float[3], +0x8760 u16, +0x8744 1), and
 //    the game's own save screen (0x4A3100, job 0x151, the crib's) runs over the pause menu, whatever the Save option
 //    says (with Prompt and Off it asks first, as for the game's own saves; with Autosave the "overwrite?" question is
@@ -25,7 +25,6 @@
 
 extern "C"
 {
-const char* roam_opt(const char* name);       // roam_vita.cpp: the .ini's value
 int career_fe_active(const char* name);       // mp/mp_vita.c
 int mprace_car_ok(void);                      // mp/mprace.c: the career has a car of its own
 int roam_vita_in_lobby(void);                 // roam_game.c
@@ -40,12 +39,6 @@ namespace
 {
 
 using x86::reg32;
-
-bool optOn(const char* name)
-{
-    const char* v = roam_opt(name);
-    return !v || (strcmp(v, "0") != 0 && strcasecmp(v, "off") != 0);
-}
 
 bool committed(reg32 a, reg32 n)
 {
@@ -222,7 +215,7 @@ void sub_515500(win32::WinApplication* app, x86::CPU& cpu)
     sub_515500_guest(app, cpu);
     if ((cpu.eax & 0xFF) || !(filter & FilterStage) || !committed(part, PartLevel + 1))
         return;
-    if ((rc::ld8(part + PartLevel) >> 5) != LevelUnique || !optOn("NFSU2_UNIQUES_AFTER_CALEB") || !calebBeaten())
+    if ((rc::ld8(part + PartLevel) >> 5) != LevelUnique || !calebBeaten())
         return;
     cpu.eax = (cpu.eax & ~0xFFu) | 1u;
     static bool s_said = false;
@@ -247,7 +240,7 @@ void afterAddOption(win32::WinApplication* app, x86::CPU& cpu, reg32 menu, reg32
 {
     if (!committed(item, ItemLabel + 4) || rc::ld32(item) != ExploreClass || rc::ld32(item + ItemLabel) != LabelExplore)
         return;
-    if (rc::ld32(GameMode) != 1 || rc::ld32(RaceType) != 0 || !optOn("NFSU2_PAUSE_SAVE"))
+    if (rc::ld32(GameMode) != 1 || rc::ld32(RaceType) != 0)
         return;
     const reg32 save = callGuest(app, cpu, OperatorNew, 0, { ItemBytes });
     if (!save)

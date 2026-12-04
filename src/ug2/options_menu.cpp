@@ -521,13 +521,9 @@ const Item Game[] = {
       "Pick the track for Free Run in Quick Race (Extra Options)." },
 };
 
-// nfsu2.xyz's career changes (src/ug2/careerxyz.cpp), each on at first as there; read at start-up
+// nfsu2.xyz's garage (src/ug2/garage.cpp), on at first as there; read at start-up. Unique parts after Caleb and the
+// pause menu's Save (careerxyz.cpp) are always on, as on nfsu2.xyz (Jah 2026-12-04 took their rows out).
 const Item Career[] = {
-    { "Unique parts after Caleb", Ini, "UniquesAfterCaleb", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "Once Caleb is beaten, the unique body kits and the other outrun rewards are in every career car's shops." },
-    { "Save in pause menu", Ini, "PauseSave", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "Career free roam's pause menu gets Save after Return to Explore Mode: the career is saved where your car "
-      "stands." },
     { "Garage slots", Ini, "GarageSlots", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "The career garage has 10 car slots (2 open per stage) and Trade Car: Square sells the car shown for 80% of what "
       "you spent on it. Read at start-up." },
@@ -616,10 +612,7 @@ const char IniTemplate[] =
     "HiddenRaces = 0\n"
     "GpsDistance = 0\n"
     "\n"
-    "; nfsu2.xyz's career changes (1 on, 0 off): unique parts for every car after Caleb, Save in career free\n"
-    "; roam's pause menu, 10 garage slots and Trade Car\n"
-    "UniquesAfterCaleb = 1\n"
-    "PauseSave = 1\n"
+    "; nfsu2.xyz's career garage (1 on, 0 off): 10 car slots and Trade Car\n"
     "GarageSlots = 1\n"
     "\n"
     "; 1 = friends' cars are solid; 0 = ghost cars you drive through; none = traffic is a ghost too\n"

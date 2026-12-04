@@ -143,10 +143,7 @@ const struct { const char *name, *key, *def; } Opts[] = {
     // distance to the GPS destination under its arrow (gpsdistance.c)
     { "NFSU2_SHOW_HIDDEN_RACES", "HiddenRaces", "0" },
     { "NFSU2_GPS_DISTANCE",     "GpsDistance", "0" },
-    // nfsu2.xyz's career changes (src/ug2/careerxyz.cpp): unique parts for every car after Caleb, the pause menu's
-    // Save in career free roam, the garage's slots 6-10 and Trade Car
-    { "NFSU2_UNIQUES_AFTER_CALEB", "UniquesAfterCaleb", "1" },
-    { "NFSU2_PAUSE_SAVE",       "PauseSave",   "1" },
+    // nfsu2.xyz's garage (src/ug2/garage.cpp): slots 6-10 and Trade Car (careerxyz.cpp's career changes are always on)
     { "NFSU2_GARAGE_SLOTS",     "GarageSlots", "1" },
     // drift mode's angle row, last in its box (nfsu2.xyz's drift angle meter)
     { "NFSU2_ROAM_DRIFT_ANGLE", "DriftAngle",  "1" },

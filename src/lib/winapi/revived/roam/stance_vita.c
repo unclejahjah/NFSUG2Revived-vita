@@ -359,12 +359,21 @@ static const StanceV *mine(void){
     return v;
 }
 
+int career_fe_active(const char *name);   /* mp_vita.c */
+/* a car lot is up (the career's, online's): the cars shown there are the dealer's, never ours, even of our car type
+ * (Jah 2026-12-04: a lot's car of the same type showed his stance).  Looked up once a frame. */
+static int car_lot_up(void){
+    static long at = -1; static int up;
+    long f = autotest_frame();
+    if (f != at){ at = f; up = career_fe_active("UI_CareerCarLot.fng") || career_fe_active("UI_OLCarLot.fng"); }
+    return up;
+}
 /* the front end's car of ride `ride` (the main menu's, the garage's, ...) when it is one of the player's with a stance of
  * its own: the career's or Quick Race's car of that car type (the driven one first).  So the main menu shows the car
- * as it drives, not only the Body Shop.  The car lots' and dealers' cars are of the game's records, never these, unless
- * of the same car type: those show it too while that car is shown (as the browser draws every front end car so). */
+ * as it drives, not only the Body Shop.  The car lots' and dealers' cars are of the game's records, never these, and in a car lot
+ * no car is drawn with it (car_lot_up). */
 static const StanceV *fe_car(uint32_t ride){
-    if (!mine_on() || !guest_ok(ride, 4u)) return 0;
+    if (!mine_on() || !guest_ok(ride, 4u) || car_lot_up()) return 0;
     uint32_t type = MR32(ride), d = driven();
     uint32_t hs[3] = { d, MR32(G_CAREER_CAR), MR32(G_QR_CAR) };
     const StanceV *v = 0; uint32_t got = 0;
@@ -385,7 +394,7 @@ static const StanceV *fe_car(uint32_t ride){
 
 /* plates_vita.c: the front end's car (its ride) is of the type of the car we drive (the garage, the shops show it) */
 int plates_fe_car_ours(uint32_t ride){
-    return guest_ok(ride, 4u) && record_is_type(record(driven()), MR32(ride));
+    return guest_ok(ride, 4u) && !car_lot_up() && record_is_type(record(driven()), MR32(ride));
 }
 
 /* ---- the Car Shop's page (menu_entry.cpp, options_menu.cpp's Car rows) ------------------------------------------- */
@@ -608,7 +617,7 @@ static int g_hood_forced;
 static int nohood_mine(void){ return M.open ? M.nohood : look_nohood(driven()); }
 /* the front end's car of ride `ride` (the main menu, the garage): one of ours of that car type with its hood off */
 static int nohood_fe(uint32_t ride){
-    if (!guest_ok(ride, 4u)) return 0;
+    if (!guest_ok(ride, 4u) || car_lot_up()) return 0;
     uint32_t type = MR32(ride), hs[3] = { driven(), MR32(G_CAREER_CAR), MR32(G_QR_CAR) };
     for (int i = 0; i < 3; i++){
         Look *l = look(hs[i]);
@@ -663,7 +672,7 @@ static int hood_off_drawn(uint32_t ri){
 static struct { int on; uint32_t ri; int wing; uint32_t keep_wing[8]; uint32_t place; float keep_z; uint32_t wmx[8];
                 float keep_wz[8]; uint32_t orient; float keep_or[12]; } L;
 static Look *fe_look(uint32_t ride){
-    if (!guest_ok(ride, 4u)) return 0;
+    if (!guest_ok(ride, 4u) || car_lot_up()) return 0;
     uint32_t type = MR32(ride), hs[3] = { driven(), MR32(G_CAREER_CAR), MR32(G_QR_CAR) };
     for (int i = 0; i < 3; i++){
         Look *l = look(hs[i]);
