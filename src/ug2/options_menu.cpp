@@ -517,6 +517,15 @@ const Item Game[] = {
       "Pick the track for Free Run in Quick Race (Extra Options)." },
 };
 
+// nfsu2.xyz's career changes (src/ug2/careerxyz.cpp), each on at first as there; read at start-up
+const Item Career[] = {
+    { "Unique parts after Caleb", Ini, "UniquesAfterCaleb", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
+      "Once Caleb is beaten, the unique body kits and the other outrun rewards are in every career car's shops." },
+    { "Save in pause menu", Ini, "PauseSave", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
+      "Career free roam's pause menu gets Save after Return to Explore Mode: the career is saved where your car "
+      "stands. Greyed out while the car moves." },
+};
+
 struct Page
 {
     const char* title;
@@ -531,6 +540,7 @@ const Page Pages[] = {
     { "Free Roam", OPTIONS(FreeRoam) },
     { "Free Roam extras", OPTIONS(FreeRoamExtras) },
     { "Social", OPTIONS(Social) },
+    { "Career", OPTIONS(Career) },
     { "System", OPTIONS(AudioVideo) },
     { "Performance", OPTIONS(Performance) },
     { "Game", OPTIONS(Game) },
@@ -598,6 +608,11 @@ const char IniTemplate[] =
     "; destination under its arrow (1 on, 0 off)\n"
     "HiddenRaces = 0\n"
     "GpsDistance = 0\n"
+    "\n"
+    "; nfsu2.xyz's career changes (1 on, 0 off): unique parts for every car after Caleb, Save in career free\n"
+    "; roam's pause menu\n"
+    "UniquesAfterCaleb = 1\n"
+    "PauseSave = 1\n"
     "\n"
     "; 1 = friends' cars are solid; 0 = ghost cars you drive through; none = traffic is a ghost too\n"
     "Collide = 0\n"
