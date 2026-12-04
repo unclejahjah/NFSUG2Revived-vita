@@ -20,16 +20,19 @@ inline bool isFolder(const std::string& path)
     return stat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
 }
 
-// NFSU2REVD if it exists, else an existing older folder, else NFSU2REVD (made on first start).
+// The first of NFSU2REVD, NeedForSpeedUnderground2, NFSU2 that holds SPEED2.EXE (so a half-copied or add-on-only
+// NFSU2REVD does not hide a working older folder), else the first that exists, else NFSU2REVD (made on first start).
 inline std::string findGameFolder(const std::string& root)
 {
-    const std::string own = root + "/" + FolderName;
-    if (isFolder(own))
-        return own;
-    for (const char* older : { LongFolderName, ShortFolderName })
-        if (isFolder(root + "/" + older))
-            return root + "/" + older;
-    return own;
+    const char* const names[] = { FolderName, LongFolderName, ShortFolderName };
+    struct stat info;
+    for (const char* name : names)
+        if (stat((root + "/" + name + "/SPEED2.EXE").c_str(), &info) == 0 && S_ISREG(info.st_mode))
+            return root + "/" + name;
+    for (const char* name : names)
+        if (isFolder(root + "/" + name))
+            return root + "/" + name;
+    return root + "/" + FolderName;
 }
 
 // True when the game runs from an older folder (not NFSU2REVD): the log says how to move it.

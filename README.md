@@ -56,8 +56,8 @@ The port sets the Vita's CPU and GPU clocks itself, so the game runs without an 
    and folder including `MOVIES`, to `ux0:data/NFSU2REVD/` (VitaShell's FTP or USB mode works).
    `SPEED2.EXE` must end up at `ux0:data/NFSU2REVD/SPEED2.EXE`, not in a subfolder.
    The folder is named after the app's title ID, so it is not shared with danos' `NFSU2VITA` port. A folder of an
-   older build, `ux0:data/NeedForSpeedUnderground2/` (or the short `ux0:data/NFSU2/`), is still used when
-   `ux0:data/NFSU2REVD/` does not exist; see [Moving from the old folder](#moving-from-the-old-folder).
+   older build, `ux0:data/NeedForSpeedUnderground2/` (or the short `ux0:data/NFSU2/`), is still used while
+   `ux0:data/NFSU2REVD/` has no `SPEED2.EXE`; see [Moving from the old folder](#moving-from-the-old-folder).
 4. Start the game from the home screen.
 
 If the game closes right away, `ux0:data/NFSU2REVD/NeedForSpeedUnderground2.log` says what is missing.
@@ -71,7 +71,7 @@ per-game plugin entries (a `*NFSU2VITA` section in `ur0:tai/config.txt`, a PSVsh
 ### Moving from the old folder
 
 Builds before the folder rename kept the game in `ux0:data/NeedForSpeedUnderground2/`, the same folder as danos'
-`NFSU2VITA` port. The game still starts from it while `ux0:data/NFSU2REVD/` is missing, and its log then says so.
+`NFSU2VITA` port. The game still starts from it while `ux0:data/NFSU2REVD/SPEED2.EXE` is missing, and its log then says so.
 To move over, in VitaShell:
 
 - **Only this port installed:** rename `ux0:data/NeedForSpeedUnderground2` to `NFSU2REVD` (Triangle, Rename).
