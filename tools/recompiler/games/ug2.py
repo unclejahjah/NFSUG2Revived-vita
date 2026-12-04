@@ -192,6 +192,11 @@ NATIVE_OVERRIDES = [
     # nfsu2.xyz's unique parts in every car's shops after Caleb (nfsu2-web uniques.c): the shops' career check of a part
     # (src/ug2/careerxyz.cpp)
     0x515500,
+    # nfsu2.xyz's 10 garage slots and Trade Car (nfsu2-web garage.c, src/ug2/garage.cpp): the cars' finds, walk and count,
+    # the race setups, new profile/career/slots, the stages, the profile's payload, its "anything to save?", the cars'
+    # and the profile's loads, the shop's buys, the help bar's button text, UI_CareerCarSelect's messages
+    0x503510, 0x503680, 0x5035c0, 0x5162d0, 0x534850, 0x525ed0, 0x526970, 0x53feb0, 0x52a5d0, 0x516480, 0x532830,
+    0x551320, 0x532cf0, 0x52a280, 0x52a4c0, 0x516850, 0x5344d0, 0x547570, 0x52d330, 0x4dfc50,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.

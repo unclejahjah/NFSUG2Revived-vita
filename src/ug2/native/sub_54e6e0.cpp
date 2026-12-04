@@ -2,6 +2,7 @@
 
 #include "../carfilter.h"
 #include "../psbar.h"
+#include "../garage.h"
 #include <native/common.h>
 
 namespace ug2
@@ -15,6 +16,7 @@ namespace native
 void sub_54e6e0(win32::WinApplication* app, x86::CPU& cpu)
 {
     const x86::reg32 bar = cpu.ecx, screen = argument(cpu, 1);
+    garage::beforeHelpBar(cpu);   // (Trade Car on the garage's car select)
     psbar::beforeFill(app, cpu);
     sub_54e6e0_guest(app, cpu);
     if (cpu.terminate)

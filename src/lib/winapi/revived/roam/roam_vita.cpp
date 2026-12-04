@@ -9,6 +9,7 @@
 // nfsu2.xyz. That needs network=revived.
 #include <freeroam.h>
 #include <careerxyz.h>
+#include <garage.h>
 #include <tripcover.h>
 #include <controlspack.h>
 #include <winapi/revived.h>
@@ -1703,6 +1704,7 @@ void frame(win32::WinApplication* app, x86::CPU& cpu)
         nfsu2_guest_base = win32::g_guestBase;
     hiddenraces_frame();
     careerxyz::frame();
+    garage::frame();
     {
         win32::WinApplication* const app0 = s_app;
         x86::CPU* const cpu0 = s_cpu;

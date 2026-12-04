@@ -106,13 +106,10 @@ typedef struct { uint32_t handle, type, flags; int16_t rh, rhr; uint64_t fp; int
 static struct { Look e[STANCE_CARS]; int n; } g_looks;
 
 static uint32_t driven(void){ return MR32(G_GAMEMODE) == 1u ? MR32(G_CAREER_CAR) : MR32(G_QR_CAR); }
+uint32_t garage_find(uint32_t db, uint32_t h);   /* src/ug2/garage.cpp: the table's, then garage slots 6-10 */
 static uint32_t record(uint32_t h){
-    if (!h) return 0;
-    for (uint32_t i = 0; i < FC_TABLE_N; i++){
-        uint32_t r = MR32(G_FECARS + FC_TABLE + 4u * i);
-        if (r && guest_ok(r, R_TYPE + 4u) && MR32(r + R_HANDLE) == h) return r;
-    }
-    return 0;
+    uint32_t r = h ? garage_find(G_FECARS, h) : 0;
+    return r && guest_ok(r, R_TYPE + 4u) ? r : 0;
 }
 /* record r is of car type `type` (a ride's +0: the car type's index).  The front end's records are of two classes
  * (SPEED2.EXE): vtable 0x79AADC (the 20 at FECars +0x544, 0x434 bytes each) keeps the car type's index at +0x18
@@ -210,14 +207,17 @@ static void load_profile(const char *name){
     fprintf(stderr, "[stance] profile %s: %s %s, %d car%s with a stance of its own, %d with the hood off\n", name, path,
             r > 0 ? "read" : r < 0 ? "NOT one we read (left as it is)" : "not there", g_cars.n, g_cars.n == 1 ? "" : "s", g_looks.n);
 }
-/* the car record of entry e if it is that car: of its car type, and checked once against the fingerprint it was saved
- * with (its parts changed since: another car of that handle, or one changed elsewhere; its stance waits as it is) */
+/* the car record of entry e if it is that car: of its handle and car type.  Its parts' fingerprint is only logged
+ * when it differs: Jah's test34 (2026-12-04) had stances "reset themselves", a car's parts saved as they were not
+ * matching after a profile's load (or parts bought without a save after the page closed), so the browser's rule (a
+ * changed car's stance waits) lost them; a car of the same handle and car type is taken as that car. */
 static uint32_t checked_car(uint32_t handle, uint32_t type, uint64_t fp, int *ok){
     uint32_t r = record(handle);
     if (!r || MR32(r + R_TYPE) != type || !guest_ok(r, R_PARTS + 0xcu + 4u * N_SLOTS)) return 0;
     if (!*ok){
-        if (car_fp(r) != fp) return 0;
         *ok = 1;
+        if (car_fp(r) != fp)
+            fprintf(stderr, "[stance] car %08x: its parts are not as saved with its stance: kept anyway\n", handle);
     }
     return r;
 }
@@ -636,7 +636,8 @@ static int hood_off_drawn(uint32_t ri){
     if (MR32(G_FLOW) != 6u){
         /* the front end: the Car Shop's page (the Body Shop's part lists show the hood, to pick one), else a car of
          * ours shown (the main menu, the garage) */
-        if (g_fe_preview) return M.open && M.nohood;
+        if (g_fe_preview) return M.open ? M.nohood : look_nohood(driven());   /* (as the wing's: the preview can
+                                                                                 * outlast the page) */
         return nohood_fe(ride);
     }
     if (!car) return 0;
