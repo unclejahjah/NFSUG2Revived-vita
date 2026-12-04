@@ -43,7 +43,8 @@ int roam_host_ini_value(const char *key, char *out, int n);   /* roam_vita.cpp: 
 static int g_mine_on = 0; static long g_mine_read = -1000; static int g_mine_stale = 1;
 static int g_fe_preview = 0;
 static StanceV g_friend[STANCE_FRIENDS]; static uint32_t g_friend_car[STANCE_FRIENDS];
-static int16_t g_friend_rh[STANCE_FRIENDS];     /* friends' ride heights, mm (RC_EXT_STANCE's 8th byte, 2 mm units) */
+static int16_t g_friend_rh[STANCE_FRIENDS], g_friend_rhr[STANCE_FRIENDS];   /* friends' ride heights front and rear, mm
+                                                                               * (RC_EXT_STANCE's 8th and 9th bytes, 2 mm units) */
 
 /* the .ini's Stance changed (Vita Settings, the Car Shop's page): read again at the next car drawn */
 void stance_reload(void){ g_mine_stale = 1; }
@@ -89,7 +90,7 @@ int roam_host_profile_file(const char *profile, const char *file, char *out, int
 /* ok: its car checked (its parts as when it was saved, as the browser checks a car's stance at a profile's load) */
 typedef struct { uint32_t handle, type; StanceV v; uint64_t fp; int ok; } Entry;
 static struct { Entry e[STANCE_CARS]; int n; char name[33]; int loaded; } g_cars;   /* the profile's of name */
-static struct { int open; uint32_t handle, type; StanceV v; float game_fc; int nohood, nowing, rh; } M;    /* the page's car, while open */
+static struct { int open; uint32_t handle, type; StanceV v; float game_fc; int nohood, nowing, rh, rhr; } M;    /* the page's car, while open */
 /* a car's look past its stance (the page's Hood row): kind-5 entries in the same MODPARTS.DAT {handle, car type, flags
  * (LOOK_NOHOOD: its hood off), 0, 0, the car's fingerprint (2 words), 5}; the browser's modpacks.c keeps a kind it does
  * not know as it is.  Only cars with a flag set have one. */
@@ -97,10 +98,11 @@ static struct { int open; uint32_t handle, type; StanceV v; float game_fc; int n
 #define LOOK_NOHOOD     1u
 #define LOOK_NOWING     2u            /* its wing (spoiler, ride slot 0xC) off (Jah 2026-12-02, as nfsu2.xyz's stance) */
 #define LOOK_FLAGS      (LOOK_NOHOOD | LOOK_NOWING)
-/* word 3: its ride height, mm (int16 in the low half; below 0 lower), the body moved, the wheels where they were */
+/* word 3: its front ride height, mm (int16 in the low half; below 0 lower), word 4 its rear's: the body moved (and
+ * pitched, the two apart), the wheels where they were */
 #define RIDE_H_MIN      (-100)
 #define RIDE_H_MAX      60
-typedef struct { uint32_t handle, type, flags; int16_t rh; uint64_t fp; int ok; } Look;
+typedef struct { uint32_t handle, type, flags; int16_t rh, rhr; uint64_t fp; int ok; } Look;
 static struct { Look e[STANCE_CARS]; int n; } g_looks;
 
 static uint32_t driven(void){ return MR32(G_GAMEMODE) == 1u ? MR32(G_CAREER_CAR) : MR32(G_QR_CAR); }
@@ -188,11 +190,12 @@ static void load_profile(const char *name){
     int r = mp_read(path, &n, &count, head);
     for (int i = 0; i < n && g_cars.n < STANCE_CARS; i++){
         const uint32_t *w = g_w[i];
-        if (w[7] == LOOK_KIND && w[0] && ((w[2] & LOOK_FLAGS) || (int16_t)(w[3] & 0xffffu)) && g_looks.n < STANCE_CARS){
+        if (w[7] == LOOK_KIND && w[0] && ((w[2] & LOOK_FLAGS) || (int16_t)(w[3] & 0xffffu) || (int16_t)(w[4] & 0xffffu)) && g_looks.n < STANCE_CARS){
             Look *l = &g_looks.e[g_looks.n++];
             memset(l, 0, sizeof *l);
             l->handle = w[0]; l->type = w[1]; l->flags = w[2] & LOOK_FLAGS; l->fp = (uint64_t)w[5] | (uint64_t)w[6] << 32;
             l->rh = clamp16((int16_t)(w[3] & 0xffffu), RIDE_H_MIN, RIDE_H_MAX);
+            l->rhr = clamp16((int16_t)(w[4] & 0xffffu), RIDE_H_MIN, RIDE_H_MAX);
             continue;
         }
         if (w[7] != STANCE_KIND || !w[0] || w[4] > 0xffffu) continue;
@@ -261,7 +264,7 @@ static void save_profile(const char *why){
         uint32_t c = look_car(l);
         if (c) l->fp = car_fp(c);
         uint32_t *w = out[m++];
-        w[0] = l->handle; w[1] = l->type; w[2] = l->flags; w[3] = (uint16_t)l->rh; w[4] = 0;
+        w[0] = l->handle; w[1] = l->type; w[2] = l->flags; w[3] = (uint16_t)l->rh; w[4] = (uint16_t)l->rhr;
         w[5] = (uint32_t)l->fp; w[6] = (uint32_t)(l->fp >> 32); w[7] = LOOK_KIND;
         ours++; looks++;
     }
@@ -312,6 +315,10 @@ static int look_nowing(uint32_t h){
 static int look_rh(uint32_t h){
     Look *l = look(h);
     return l && look_car(l) ? l->rh : 0;
+}
+static int look_rhr(uint32_t h){
+    Look *l = look(h);
+    return l && look_car(l) ? l->rhr : 0;
 }
 
 /* the game has written a save file (menu_entry.cpp): the cars' fingerprints as they are now in MODPARTS.DAT, as the
@@ -399,6 +406,7 @@ void stance_menu_open(void){
     M.nohood = look_nohood(M.handle);
     M.nowing = look_nowing(M.handle);
     M.rh = look_rh(M.handle);
+    M.rhr = look_rhr(M.handle);
     M.open = 1;
     fprintf(stderr, "[stance] profile %s, the car %08x (type %08x): camber %d/%d, offset %d/%d mm, tires %u %% (%s), hood %s\n",
             g_cars.name, M.handle, M.type, M.v.fc, M.v.rc, M.v.fo, M.v.ro, M.v.tw, own ? "its own" : "the game's",
@@ -420,18 +428,18 @@ void stance_menu_close(void){
         if (e){ e->handle = M.handle; e->type = M.type; e->v = M.v; e->fp = car_fp(r); e->ok = 1; }
     }
     Look *l = look(M.handle);
-    if (!M.nohood && !M.nowing && !M.rh){
+    if (!M.nohood && !M.nowing && !M.rh && !M.rhr){
         if (l){ int i = (int)(l - g_looks.e); memmove(l, l + 1, sizeof *l * (size_t)(g_looks.n - 1 - i)); g_looks.n--; }
     } else {
         if (!l && g_looks.n < STANCE_CARS) l = &g_looks.e[g_looks.n++];
         if (l){
             l->handle = M.handle; l->type = M.type; l->flags = (M.nohood ? LOOK_NOHOOD : 0u) | (M.nowing ? LOOK_NOWING : 0u);
-            l->rh = (int16_t)M.rh; l->fp = car_fp(record(M.handle)); l->ok = 1;
+            l->rh = (int16_t)M.rh; l->rhr = (int16_t)M.rhr; l->fp = car_fp(record(M.handle)); l->ok = 1;
         }
     }
     save_profile("the Stance page closed");
-    fprintf(stderr, "[stance] the car %08x: %s, hood %s, wing %s, ride height %+d mm\n", M.handle,
-            same ? "the game's stance" : "a stance of its own", M.nohood ? "off" : "on", M.nowing ? "off" : "on", M.rh);
+    fprintf(stderr, "[stance] the car %08x: %s, hood %s, wing %s, ride height %+d/%+d mm\n", M.handle,
+            same ? "the game's stance" : "a stance of its own", M.nohood ? "off" : "on", M.nowing ? "off" : "on", M.rh, M.rhr);
 }
 /* a row's value as text (the .ini's units: degrees, mm, per cent), and a new one */
 static int16_t *field(const char *key, int *tenths){
@@ -447,6 +455,7 @@ int stance_menu_get(const char *key, char *out, int n){
     if (!strcmp(key, "Hood") && n > 1){ snprintf(out, (size_t)n, "%d", M.nohood); return 1; }
     if (!strcmp(key, "Wing") && n > 1){ snprintf(out, (size_t)n, "%d", M.nowing); return 1; }
     if (!strcmp(key, "RideHeight") && n > 1){ snprintf(out, (size_t)n, "%d", M.rh); return 1; }
+    if (!strcmp(key, "RideHeightRear") && n > 1){ snprintf(out, (size_t)n, "%d", M.rhr); return 1; }
     int t; int16_t *v = field(key, &t);
     if (!v || n <= 0) return 0;
     if (t) snprintf(out, (size_t)n, "%g", *v * 0.1);
@@ -457,6 +466,7 @@ void stance_menu_set(const char *key, const char *value){
     if (!strcmp(key, "Hood")){ if (value) M.nohood = value[0] == '1'; return; }
     if (!strcmp(key, "Wing")){ if (value) M.nowing = value[0] == '1'; return; }
     if (!strcmp(key, "RideHeight")){ if (value) M.rh = clamp16((int)strtol(value, 0, 10), RIDE_H_MIN, RIDE_H_MAX); return; }
+    if (!strcmp(key, "RideHeightRear")){ if (value) M.rhr = clamp16((int)strtol(value, 0, 10), RIDE_H_MIN, RIDE_H_MAX); return; }
     int t; int16_t *v = field(key, &t);
     if (!v || !value) return;
     float x = strtof(value, 0);
@@ -467,23 +477,24 @@ void stance_menu_set(const char *key, const char *value){
 
 /* ---- friends' (roam_game.c, RC_EXT_STANCE) ---------------------------------------------------------------------- */
 static int rh_mine(void);
-int stance_wire_mine(int16_t v[6]){
+static int rhr_mine(void);
+int stance_wire_mine(int16_t v[7]){
     const StanceV *s = mine();
-    int rh = rh_mine();
-    if (!s && !rh) return 0;
+    int rh = rh_mine(), rhr = rhr_mine();
+    if (!s && !rh && !rhr) return 0;
     /* (a ride height with no stance of its own: sent with the game's look, its front camber from its suspension) */
     uint32_t car = guest_rd32(guest_rd32(SPLIT_PLAYERS_INDEX) + PL_CAR), ride = car && guest_ok(car, 0x14u) ? guest_rd32(car + 0x10u) : 0;
     StanceV stock = { (int16_t)lroundf(game_camber(ride) * 10), 0, 0, 0, 100 };
     if (!s) s = &stock;
-    v[0] = s->fc; v[1] = s->rc; v[2] = s->fo; v[3] = s->ro; v[4] = (int16_t)s->tw; v[5] = (int16_t)rh;
+    v[0] = s->fc; v[1] = s->rc; v[2] = s->fo; v[3] = s->ro; v[4] = (int16_t)s->tw; v[5] = (int16_t)rh; v[6] = (int16_t)rhr;
     return 1;
 }
-void stance_wire_car(int k, uint32_t car, int has, const int16_t v[6]){
+void stance_wire_car(int k, uint32_t car, int has, const int16_t v[7]){
     static StanceV said[STANCE_FRIENDS]; static uint8_t said_on[STANCE_FRIENDS];
     if (k < 0 || k >= STANCE_FRIENDS) return;
     g_friend_car[k] = car && has ? car : 0;
     if (!g_friend_car[k]) return;
-    g_friend_rh[k] = clamp16(v[5], RIDE_H_MIN, RIDE_H_MAX);
+    g_friend_rh[k] = clamp16(v[5], RIDE_H_MIN, RIDE_H_MAX); g_friend_rhr[k] = clamp16(v[6], RIDE_H_MIN, RIDE_H_MAX);
     StanceV *f = &g_friend[k];
     f->fc = clamp16(v[0], STANCE_CAMBER_MIN, STANCE_CAMBER_MAX); f->rc = clamp16(v[1], STANCE_CAMBER_MIN, STANCE_CAMBER_MAX);
     f->fo = clamp16(v[2], STANCE_OFFSET_MIN, STANCE_OFFSET_MAX); f->ro = clamp16(v[3], STANCE_OFFSET_MIN, STANCE_OFFSET_MAX);
@@ -640,12 +651,16 @@ static int hood_off_drawn(uint32_t ri){
  * that is part of the body's own model stays).  Other players: roam_game.c leaves slot 0xC out of our car's record,
  * so every game builds it with none.
  * The ride height moves the body: the drawing's argument 3 (the car's place, x y z: 0x620EBE copies it into the
- * body's matrix) by h, and each wheel's matrix of arguments 5 and 7 (the wheel's place in the car, +0x38 its height)
- * by -h, so the wheels stay on the ground. */
+ * body's matrix) by h, and each wheel's matrix of arguments 5 and 7 (the wheel's place in the car, +0x30 forward, +0x38
+ * its height) by -h, so the wheels stay on the ground.  Front and rear apart: the body pitched as well, its
+ * orientation (argument 4, a 4x4 matrix whose rows are the car's forward, side and up: 0x4012B0 copies it into the
+ * body's) turned about its side by t = (front - rear) / the wheelbase and raised by the height at its middle, and each
+ * wheel down by its own end's height. */
 #define CD_ARG_PLACE   0x0cu         /* the drawing's argument 3 (esp at its entry: the return address) */
+#define CD_ARG_ORIENT  0x10u         /* ... its argument 4 */
 #define WING_SLOT      0xcu
 static struct { int on; uint32_t ri; int wing; uint32_t keep_wing[8]; uint32_t place; float keep_z; uint32_t wmx[8];
-                float keep_wz[8]; } L;
+                float keep_wz[8]; uint32_t orient; float keep_or[12]; } L;
 static Look *fe_look(uint32_t ride){
     if (!guest_ok(ride, 4u)) return 0;
     uint32_t type = MR32(ride), hs[3] = { driven(), MR32(G_CAREER_CAR), MR32(G_QR_CAR) };
@@ -656,66 +671,88 @@ static Look *fe_look(uint32_t ride){
     }
     return 0;
 }
-/* the player's car's ride height: the page's while it is open, else the car driven's */
+/* the player's car's ride heights: the page's while it is open, else the car driven's */
 static int rh_mine(void){ return M.open ? M.rh : look_rh(driven()); }
+static int rhr_mine(void){ return M.open ? M.rhr : look_rhr(driven()); }
 static int nowing_mine(void){ return M.open ? M.nowing : look_nowing(driven()); }
 int nowing_wire_mine(void){ return nowing_mine(); }
-/* the car of render info ri as drawn now: its wing off, its ride height (mm) */
-static void look_drawn(uint32_t ri, int *nowing, int *rh){
+/* the car of render info ri as drawn now: its wing off, its ride heights front and rear (mm) */
+static void look_drawn(uint32_t ri, int *nowing, int *rh, int *rhr){
     uint32_t car = guest_rd32(ri + RI_CAR), ride = guest_rd32(ri + RI_RIDE);
-    *nowing = 0; *rh = 0;
+    *nowing = 0; *rh = 0; *rhr = 0;
     if (MR32(G_FLOW) != 6u){
-        if (g_fe_preview){ *nowing = M.open ? M.nowing : look_nowing(driven()); *rh = rh_mine(); return; }
+        if (g_fe_preview){ *nowing = M.open ? M.nowing : look_nowing(driven()); *rh = rh_mine(); *rhr = rhr_mine(); return; }
         Look *l = fe_look(ride);
-        if (l){ *nowing = (l->flags & LOOK_NOWING) != 0; *rh = l->rh; }
+        if (l){ *nowing = (l->flags & LOOK_NOWING) != 0; *rh = l->rh; *rhr = l->rhr; }
         return;
     }
     if (!car) return;
-    if (car == guest_rd32(guest_rd32(SPLIT_PLAYERS_INDEX) + PL_CAR)){ *nowing = nowing_mine(); *rh = rh_mine(); return; }
-    for (int k = 0; k < STANCE_FRIENDS; k++) if (g_friend_car[k] == car){ *rh = g_friend_rh[k]; return; }
+    if (car == guest_rd32(guest_rd32(SPLIT_PLAYERS_INDEX) + PL_CAR)){ *nowing = nowing_mine(); *rh = rh_mine(); *rhr = rhr_mine(); return; }
+    for (int k = 0; k < STANCE_FRIENDS; k++) if (g_friend_car[k] == car){ *rh = g_friend_rh[k]; *rhr = g_friend_rhr[k]; return; }
 }
 static void look_draw_begin(CPU *c){
-    L.on = 0; L.wing = 0; L.place = 0;
+    L.on = 0; L.wing = 0; L.place = 0; L.orient = 0;
     uint32_t ri = c->ecx;
     if (!guest_ok(ri, RI_MODELS + 63u * 32u)) return;
-    int nowing, rh;
-    look_drawn(ri, &nowing, &rh);
-    if (!nowing && !rh) return;
+    int nowing, rh, rhr;
+    look_drawn(ri, &nowing, &rh, &rhr);
+    if (!nowing && !rh && !rhr) return;
     L.on = 1; L.ri = ri;
     if (nowing){
         L.wing = 1;
         for (uint32_t k = 0; k < 8u; k++){ uint32_t a = ri + RI_MODELS + 32u * WING_SLOT + 4u * k; L.keep_wing[k] = MR32(a); MR32(a) = 0; }
     }
-    if (rh){
-        const float h = (float)rh * 0.001f;
-        uint32_t place = guest_rd32(c->esp + CD_ARG_PLACE);
-        if (guest_ok(place, 12u)){ L.place = place; L.keep_z = MRF32(place + 8u); MRF32(place + 8u) = L.keep_z + h; }
+    if (rh || rhr){
+        const float hf = (float)rh * 0.001f, hr = (float)rhr * 0.001f;
+        uint32_t place = guest_rd32(c->esp + CD_ARG_PLACE), orient = guest_rd32(c->esp + CD_ARG_ORIENT);
         uint32_t w[2] = { guest_rd32(c->esp + CD_ARG_WHEELS), guest_rd32(c->esp + CD_ARG_WHEELS2) };
+        /* the wheelbase: the front wheels' and the rear's places forward (the first set's) */
+        float xf = 0.f, xr = 0.f; int nf = 0, nr = 0;
+        if (guest_ok_bytes(w[0], 4u * WHEEL_MX))
+            for (int i = 0; i < 4; i++){ float x = MRF32(w[0] + WHEEL_MX * (uint32_t)i + 0x30u); if (x > 0.f){ xf += x; nf++; } else { xr += x; nr++; } }
+        int pitch = rh != rhr && nf && nr && xf / nf - xr / nr > 0.5f;
+        float t = 0.f, mid = hf;
+        if (pitch){ xf /= nf; xr /= nr; t = (hf - hr) / (xf - xr); mid = hf - xf * t; }
+        if (guest_ok(place, 12u)){ L.place = place; L.keep_z = MRF32(place + 8u); MRF32(place + 8u) = L.keep_z + mid; }
+        if (L.place && pitch && guest_ok_bytes(orient, 0x40u)){
+            const float cs = cosf(t), sn = sinf(t);
+            L.orient = orient;
+            for (uint32_t q = 0; q < 12u; q++) L.keep_or[q] = MRF32(orient + 4u * q);
+            for (uint32_t q = 0; q < 3u; q++){
+                float f = L.keep_or[q], u = L.keep_or[8u + q];
+                MRF32(orient + 4u * q) = cs * f + sn * u;
+                MRF32(orient + 0x20u + 4u * q) = cs * u - sn * f;
+            }
+        }
         for (int set = 0; set < 2; set++){
             int ok = L.place && guest_ok_bytes(w[set], 4u * WHEEL_MX);
             for (int i = 0; i < 4; i++){
                 uint32_t m = ok ? w[set] + WHEEL_MX * (uint32_t)i : 0;
                 L.wmx[set * 4 + i] = m;
-                if (m){ L.keep_wz[set * 4 + i] = MRF32(m + 0x38u); MRF32(m + 0x38u) = L.keep_wz[set * 4 + i] - h; }
+                if (!m) continue;
+                float down = pitch ? mid + MRF32(m + 0x30u) * t : mid;
+                L.keep_wz[set * 4 + i] = MRF32(m + 0x38u); MRF32(m + 0x38u) = L.keep_wz[set * 4 + i] - down;
             }
         }
     }
-    static uint32_t said_ri; static int said_w, said_h;
-    if (ri != said_ri || nowing != said_w || rh != said_h){
-        said_ri = ri; said_w = nowing; said_h = rh;
-        fprintf(stderr, "[stance] f=%ld render info %08x: wing %s, ride height %+d mm%s\n", autotest_frame(), ri,
-                nowing ? "off" : "on", rh, rh && !L.place ? " (no place argument: not moved)" : "");
+    static uint32_t said_ri; static int said_w, said_h, said_hr;
+    if (ri != said_ri || nowing != said_w || rh != said_h || rhr != said_hr){
+        said_ri = ri; said_w = nowing; said_h = rh; said_hr = rhr;
+        fprintf(stderr, "[stance] f=%ld render info %08x: wing %s, ride height %+d/%+d mm%s%s\n", autotest_frame(), ri,
+                nowing ? "off" : "on", rh, rhr, (rh || rhr) && !L.place ? " (no place argument: not moved)" : "",
+                rh != rhr && L.place && !L.orient ? " (not pitched)" : "");
     }
 }
 static void look_draw_end(void){
     if (!L.on) return;
     if (L.wing)
         for (uint32_t k = 0; k < 8u; k++) MR32(L.ri + RI_MODELS + 32u * WING_SLOT + 4u * k) = L.keep_wing[k];
+    if (L.orient) for (uint32_t q = 0; q < 12u; q++) MRF32(L.orient + 4u * q) = L.keep_or[q];
     if (L.place){
         MRF32(L.place + 8u) = L.keep_z;
         for (int k = 0; k < 8; k++) if (L.wmx[k]) MRF32(L.wmx[k] + 0x38u) = L.keep_wz[k];
     }
-    L.on = 0; L.wing = 0; L.place = 0;
+    L.on = 0; L.wing = 0; L.place = 0; L.orient = 0;
 }
 
 void hood_draw_begin(CPU *c){

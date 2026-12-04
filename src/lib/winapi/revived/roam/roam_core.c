@@ -794,9 +794,9 @@ int rc_carcfg_encode(const rc_carcfg *c, uint8_t *out, int cap){
     if (c->has_horn){ rc_put8(&w, RC_EXT_HORN); rc_put8(&w, 1); rc_put8(&w, c->horn); }
     if (c->has_rating){ rc_put8(&w, RC_EXT_RATING); rc_put8(&w, 3); rc_put8(&w, (uint8_t)c->rating_cls); rc_put16(&w, c->rating); }
     if (c->has_stance){
-        rc_put8(&w, RC_EXT_STANCE); rc_put8(&w, 8);
+        rc_put8(&w, RC_EXT_STANCE); rc_put8(&w, 9);
         rc_put8(&w, c->stance_fc); rc_put8(&w, c->stance_rc); rc_put16(&w, (uint16_t)c->stance_fo); rc_put16(&w, (uint16_t)c->stance_ro);
-        rc_put8(&w, c->stance_tw); rc_put8(&w, (uint8_t)c->stance_rh);
+        rc_put8(&w, c->stance_tw); rc_put8(&w, (uint8_t)c->stance_rh); rc_put8(&w, (uint8_t)c->stance_rhr);
     }
     return w.err ? -1 : (int)w.n;
 }
@@ -836,7 +836,8 @@ int rc_carcfg_decode(const uint8_t *p, int len, rc_carcfg *c){
             c->stance_fc = (uint8_t)rc_get8(&r); c->stance_rc = (uint8_t)rc_get8(&r);
             c->stance_fo = (int16_t)rc_get16(&r); c->stance_ro = (int16_t)rc_get16(&r);
             c->stance_tw = (uint8_t)rc_get8(&r); c->stance_rh = (int8_t)rc_get8(&r);   /* (the ride height: 0 from older games) */
-            r.n += l - 8;                                /* (what a later core adds after: skipped) */
+            c->stance_rhr = l >= 9 ? (int8_t)rc_get8(&r) : c->stance_rh;   /* (the rear's: the front's from older games) */
+            r.n += l - (l >= 9 ? 9 : 8);                 /* (what a later core adds after: skipped) */
             /* (any value the wire can carry is drawn within this game's ranges: stance.c clamps) */
             c->has_stance = !r.err;
         }

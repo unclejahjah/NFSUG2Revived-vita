@@ -197,8 +197,12 @@ const Item StanceShop[] = {
     { "Tire width", Car, "TireWidth", Choice, OPTIONS(TireWidths), "100", 0, nullptr,
       "The tires' width, of the car's own." },
     // stance_vita.c's ride height and wing off (Jah 2026-12-02, as nfsu2.xyz's stance): this car's own, as the hood's
-    { "Ride height", Car, "RideHeight", Choice, OPTIONS(RideHeights), "0", 0, nullptr,
-      "How low or high the body sits over the wheels. Only the look changes; players near you in free roam see it." },
+    { "Front ride height", Car, "RideHeight", Choice, OPTIONS(RideHeights), "0", 0, nullptr,
+      "How low or high the front of the body sits over the wheels. Only the look changes; players near you in free "
+      "roam see it." },
+    { "Rear ride height", Car, "RideHeightRear", Choice, OPTIONS(RideHeights), "0", 0, nullptr,
+      "How low or high the rear of the body sits over the wheels (apart from the front's: the body tilts). Only the "
+      "look changes; players near you in free roam see it." },
     { "Wing", Car, "Wing", Choice, OPTIONS(HoodOff), "0", 0, nullptr,
       "Take this car's wing (spoiler) off. Players near you in free roam see it too. Your spoiler part stays yours." },
     // stance_vita.c's hood off: this car's own, whatever the Stance switch (Hoods in the Body Shop pick the part)

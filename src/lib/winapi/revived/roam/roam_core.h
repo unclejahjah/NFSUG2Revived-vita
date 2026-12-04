@@ -539,7 +539,8 @@ typedef struct {
      * front and rear, tenths of a degree, u8 each; the offsets, mm, int16 each; the tires' width, per cent, u8; a
      * byte 0); a record without it: the car as the game draws it */
     uint8_t  has_stance; uint8_t stance_fc, stance_rc, stance_tw; int16_t stance_fo, stance_ro;
-    int8_t   stance_rh;               /* the ride height, 2 mm units (RC_EXT_STANCE's 8th byte, 0 before) */
+    int8_t   stance_rh;               /* the ride height, 2 mm units (RC_EXT_STANCE's 8th byte, 0 before): the front's */
+    int8_t   stance_rhr;              /* the rear's (its 9th byte; a record of 8: the front's) */
 } rc_carcfg;
 int rc_carcfg_encode(const rc_carcfg *c, uint8_t *out, int cap);   /* bytes, or -1 */
 int rc_carcfg_decode(const uint8_t *p, int len, rc_carcfg *c);     /* RC_OK / RC_E_* */

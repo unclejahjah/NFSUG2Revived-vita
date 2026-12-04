@@ -117,8 +117,8 @@ void plates_forget(void);
 #endif
 #ifdef ROAM_VITA_SHOWOFF
 /* the Vita port: stance_vita.c (yours from the .ini's Stance rows, friends' from their car records) */
-int  stance_wire_mine(int16_t v[6]);
-void stance_wire_car(int k, uint32_t car, int has, const int16_t v[6]);
+int  stance_wire_mine(int16_t v[7]);
+void stance_wire_car(int k, uint32_t car, int has, const int16_t v[7]);
 void stance_forget(void);
 #define rh_stance_mine(v) stance_wire_mine(v)
 #define rh_stance_car(k, car, has, v) stance_wire_car((k), (car), (has), (v))
