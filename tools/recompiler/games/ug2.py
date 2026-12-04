@@ -204,6 +204,8 @@ NATIVE_OVERRIDES = [
     # nfsu2.xyz's Bank and top-left box only when they say something (nfsu2-web hudbank.c, src/ug2/native/sub_600090.cpp):
     # the HUD parts' bits
     0x600090,
+    # nfsu2.xyz's Art Factory 28-34 (nfsu2-web vinylpacks.c, src/ug2/native/sub_636be0.cpp): the car part database's loader
+    0x636be0,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.
