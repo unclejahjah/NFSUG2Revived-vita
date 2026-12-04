@@ -520,10 +520,10 @@ void notEmpty(reg32 at, const char* what)
 }
 
 // The GARAGE file beside the profile the game wrote, from the payload made for it.
-void profileWritten()
+bool profileWritten(bool quiet)
 {
     if (!s_blk || !rc::ld8(ProfileName + 0x20))
-        return;
+        return false;
     char name[33];
     unsigned n = 0;
     for (; n < 32 && rc::ld8(ProfileName + n); ++n)
@@ -531,15 +531,15 @@ void profileWritten()
     name[n] = 0;
     char path[512];
     if (!name[0] || !roam_host_profile_file(name, name, path, int(sizeof path)))
-        return;
+        return false;
     static uint8_t f[ProfileSize];
     FILE* in = fopen(path, "rb");
     if (!in)
-        return;
+        return false;
     const size_t got = fread(f, 1, sizeof f, in);
     fclose(in);
     if (got != ProfileSize || memcmp(f, "20CM", 4) != 0)
-        return;
+        return false;
     const uint64_t fp = fnv(f + PayloadAt, CarsPart);
     int best = -1;
     for (int k = 0; k < 4; ++k)
@@ -547,20 +547,24 @@ void profileWritten()
             && (best < 0 || s_built[k].seq > s_built[best].seq))
             best = k;
     if (best < 0)
-        return;
+    {
+        if (!quiet)
+            pf::logInfo("garage: %s written: no payload of ours matches it (yet)", name);
+        return false;
+    }
     static unsigned s_written = 0;
     if (s_built[best].seq == s_written)
-        return;
+        return true;
     s_written = s_built[best].seq;
     const State& st = s_built[best].st;
     char g[512];
     if (!roam_host_profile_file(name, GarageFile, g, int(sizeof g)))
-        return;
+        return false;
     FILE* o = fopen(g, "wb");
     if (!o)
     {
         pf::logError("garage: %s: cannot write its GARAGE file", name);
-        return;
+        return true;
     }
     const uint32_t hd[8] = { Magic, 1, uint32_t(fp), uint32_t(fp >> 32), st.drive, st.qr, st.stand, 0 };
     bool ok = fwrite(hd, sizeof hd, 1, o) == 1 && fwrite(st.cars, sizeof st.cars, 1, o) == 1;
@@ -570,10 +574,12 @@ void profileWritten()
         cars += st.cars[k * SaveRec + 1073] != 0;
     pf::logInfo("garage: %s: slots 6-10 saved (%u cars)%s%s", name, cars, st.drive ? ", the career's car one of them" : "",
                 ok ? "" : ": WRITE FAILED");
+    return true;
 }
 
 // ---- Trade Car -------------------------------------------------------------------------------------------------------
 
+unsigned s_poll = 0;            // frames left to look for the profile file holding the newest payload
 bool s_selectBar = false;       // the help bar's last fill was the garage's car select's, with Trade Car
 reg32 s_trade = 0;              // the handle Trade Car asks about
 
@@ -686,12 +692,20 @@ void beforeHelpBar(x86::CPU& cpu)
 
 void frame()
 {
+    // A save the game wrote: test35's pause and career saves never moved File::saveCommits (no GARAGE file was
+    // written, Jah 2026-12-04), so the profile file itself is also looked at every second for a while after each
+    // payload the game makes, until it holds that payload.
     static unsigned s_saves = win32::File::saveCommits();
     const unsigned now = win32::File::saveCommits();
-    if (now == s_saves)
+    if (now != s_saves)
+    {
+        s_saves = now;
+        if (profileWritten(false))
+            s_poll = 0;
         return;
-    s_saves = now;
-    profileWritten();
+    }
+    if (s_poll && --s_poll % 60 == 0 && profileWritten(s_poll != 0))
+        s_poll = 0;
 }
 
 }
@@ -807,6 +821,7 @@ void sub_52a280(win32::WinApplication* app, x86::CPU& cpu)
     s_built[at].fp = fp;
     s_built[at].st = st;
     s_built[at].seq = ++s_seq;
+    s_poll = 60 * 60;
     if (out == rc::ld32(FeDb + FeDbKept))
     {
         s_kept.st = st;
