@@ -11,7 +11,7 @@
 //    heading go where leaving free roam keeps them (Career 0x85AD40 +0x8750 float[3], +0x8760 u16, +0x8744 1), and
 //    the game's own save screen (0x4A3100, job 0x151, the crib's) runs over the pause menu, whatever the Save option
 //    says (with Prompt and Off it asks first, as for the game's own saves; with Autosave the "overwrite?" question is
-//    taken as answered Yes, so its No cannot turn Autosave off). Greyed out while the car moves, with no profile, in
+//    taken as answered Yes, so its No cannot turn Autosave off). Greyed out with no profile, in
 //    a new career's prologue, in a free-roam race lobby and while a save runs. The item is of Replay's class
 //    (0x7954F0, its action 0x4C26B0) with the game's own label MU_PAUSE_SAVE_GAME; its icon is Return to Explore
 //    Mode's (the crib's Save icon is a front-end texture the world has not).
@@ -100,19 +100,17 @@ const reg32 SpotSet       = 0x8744;       // Career: byte, the kept spot is wher
 const reg32 Spot          = 0x8750;       // Career: float[3]
 const reg32 SpotHeading   = 0x8760;       // Career: u16
 const reg32 CarPlace      = 0x60;
-const reg32 CarVelocity   = 0x70;
 const reg32 CarHeading    = 0x40C;
 const reg32 ExploreClass  = 0x007954D8;   // Return to Explore Mode's item class
 const reg32 ReplayClass   = 0x007954F0;
 const reg32 LabelExplore  = 0xC3E5BCDC;   // MU_PAUSE_EXPLORE
 const reg32 LabelSave     = 0x37D13AE5;   // MU_PAUSE_SAVE_GAME "Save"
 const reg32 ItemBytes     = 0x48;
-const reg32 ItemIcon      = 0x28;         // an item: its icon (the constructor's first argument)
+const reg32 ItemIcon      = 0x0C;         // an item: its icon's texture hash (the constructor's first argument, 0x51F670)
 const reg32 ItemGrey      = 0x20;
 const reg32 ItemLabel     = 0x2C;
 const reg32 Accept        = 0x0C407210;
 const reg32 JobSave       = 0x151;
-const float StillMps      = 1.0f;
 const float PlaceMax      = 100000.0f;
 const unsigned WaitFrames = 7200;         // a save not over by then (2 minutes at 60 fps): the flag back anyway
 
@@ -163,15 +161,15 @@ const char* notNow()
     const reg32 car = playerCar();
     if (!car)
         return "no car";
-    float v2 = 0.0f;
+    // No "standing still" rule (nfsu2-web greys Save out at 3.6 km/h or faster): the Vita's pause comes up mid-drive,
+    // and the world's next load puts the car at the kept place standing, whatever its speed was.
     for (reg32 i = 0; i < 3; ++i)
     {
-        const float p = rc::ldf32(car + CarPlace + 4 * i), v = rc::ldf32(car + CarVelocity + 4 * i);
-        if (!std::isfinite(p) || std::fabs(p) > PlaceMax || !std::isfinite(v))
+        const float p = rc::ldf32(car + CarPlace + 4 * i);
+        if (!std::isfinite(p) || std::fabs(p) > PlaceMax)
             return "no place on the map";
-        v2 += v * v;
     }
-    return v2 < StillMps * StillMps ? nullptr : "moving";
+    return nullptr;
 }
 
 // Replay's class's action: Save's Accept saves (the call returns here); Replay's and Photo's as the game has them.
