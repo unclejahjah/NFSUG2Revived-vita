@@ -12,9 +12,9 @@
 // 6-10, CAREER_SLOT_5..9) are records of the same class in guest memory of our own. What looks a career car up or walks
 // the list sees them after the game's own (the finds 0x503510, 0x503680, 0x5035C0, the walk 0x5162D0, the count
 // 0x534850); the race's setups (0x525ED0, 0x526970, 0x53FEB0), which walk the table themselves, find the one driven in
-// the table's last entry while they run; the shop's buys (0x547570), which look among the 5 alone, run with the car
-// driven swapped into slot 1's record (the browser hooks an instruction there; the Vita's translation has no
-// instruction hooks). Slots open 2 a stage: each opening the game makes opens one more.
+// the table's last entry while they run; the shop's buys (0x547570), which look among the 5 alone, find a copy of the
+// car driven in slot 1's record while they run (the browser hooks an instruction there; the Vita's translation has
+// no instruction hooks). Slots open 2 a stage: each opening the game makes opens one more.
 //
 // Slots 6-10 are saved beside the profile, "NFS Underground 2/<NAME>/GARAGE.DAT", the browser's file: 'N2GA', 1, a
 // fingerprint (FNV-1a) of the profile's car part, the cars driven, then the 5 records as the profile has its own 5.
@@ -919,8 +919,12 @@ void sub_5344d0(win32::WinApplication* app, x86::CPU& cpu)
     cpu = saved;
 }
 
-// The shop's buys (thiscall screen) add each part to the career car they find among the 5 by handle: a car of ours
-// driven goes in slot 1's record while they run (slot 1's car in ours), and back after.
+// The shop's buys (thiscall screen) add each part to the career car they find among the 5 by handle (its +0x434 and
+// the money spent, +0x7F0), and then write the shop's car into the record the shop holds ([screen +0x2C] +0x18,
+// 0x503950: ours itself). A car of ours driven: slot 1's record holds a copy of it while they run, so they find it
+// there; then the copy's +0x434..+0x7F4 go to ours and slot 1's record is as it was. (test35 swapped the two records
+// for the call: the shop's car went into slot 1's car's data, which went back to slot 1: Jah's paint and vinyls
+// lost on leaving the shop.)
 void sub_547570(win32::WinApplication* app, x86::CPU& cpu)
 {
     const reg32 x = s_blk && rc::ld32(GameMode) == 1 ? xowned(rc::ld32(Career + KCar)) : 0;
@@ -929,15 +933,13 @@ void sub_547570(win32::WinApplication* app, x86::CPU& cpu)
         sub_547570_guest(app, cpu);
         return;
     }
-    static uint8_t tmp[RecSz];
+    static uint8_t keep[RecSz];
     const reg32 s1 = slot(0);
-    memcpy(tmp, rc::host(s1), RecSz);
+    memcpy(keep, rc::host(s1), RecSz);
     copy(s1, x, RecSz);
-    memcpy(rc::host(x), tmp, RecSz);
     sub_547570_guest(app, cpu);
-    memcpy(tmp, rc::host(s1), RecSz);
-    copy(s1, x, RecSz);
-    memcpy(rc::host(x), tmp, RecSz);
+    copy(x + RParts, s1 + RParts, RLocked - RParts);
+    memcpy(rc::host(s1), keep, RecSz);
     pf::logInfo("garage: the shop's buy for the car in slot %u", 6 + (x - xAt()) / RecSz);
 }
 

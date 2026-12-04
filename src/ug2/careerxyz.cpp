@@ -13,8 +13,9 @@
 //    says (with Prompt and Off it asks first, as for the game's own saves; with Autosave the "overwrite?" question is
 //    taken as answered Yes, so its No cannot turn Autosave off). Greyed out with no profile, in
 //    a new career's prologue, in a free-roam race lobby and while a save runs. The item is of Replay's class
-//    (0x7954F0, its action 0x4C26B0) with the game's own label MU_PAUSE_SAVE_GAME; its icon is Return to Explore
-//    Mode's (the crib's Save icon is a front-end texture the world has not).
+//    (0x7954F0, its action 0x4C26B0) with the game's own label MU_PAUSE_SAVE_GAME; its icon is the game's
+//    GENERIC_ICON_SAVE (0x228B7E32, a disc with an arrow going in: GlobalB's, which the pause menus have too), the Save
+//    icon of the game's other menus (Jah 2026-12-04; the crib's own is a front-end texture the world has not).
 #include "careerxyz.h"
 #include <platform/log.h>
 #include <recomp.h>
@@ -106,7 +107,7 @@ const reg32 ReplayClass   = 0x007954F0;
 const reg32 LabelExplore  = 0xC3E5BCDC;   // MU_PAUSE_EXPLORE
 const reg32 LabelSave     = 0x37D13AE5;   // MU_PAUSE_SAVE_GAME "Save"
 const reg32 ItemBytes     = 0x48;
-const reg32 ItemIcon      = 0x0C;         // an item: its icon's texture hash (the constructor's first argument, 0x51F670)
+const reg32 IconSave      = 0x228B7E32;   // GENERIC_ICON_SAVE (GLOBAL/GlobalB)
 const reg32 ItemGrey      = 0x20;
 const reg32 ItemLabel     = 0x2C;
 const reg32 Accept        = 0x0C407210;
@@ -251,7 +252,7 @@ void afterAddOption(win32::WinApplication* app, x86::CPU& cpu, reg32 menu, reg32
     const reg32 save = callGuest(app, cpu, OperatorNew, 0, { ItemBytes });
     if (!save)
         return;
-    callGuest(app, cpu, ItemConstructor, save, { rc::ld32(item + ItemIcon), LabelSave, 0 });
+    callGuest(app, cpu, ItemConstructor, save, { IconSave, LabelSave, 0 });
     rc::st32(save, ReplayClass);
     const char* why = notNow();
     rc::st8(save + ItemGrey, why ? 1 : 0);
