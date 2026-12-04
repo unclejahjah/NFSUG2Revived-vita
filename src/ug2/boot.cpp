@@ -7,6 +7,7 @@
 #include "frontend.h"
 #ifdef DEV_TOOLS
 #include "../dev/screenshot.h"
+#include "game_folder.h"
 #endif
 
 #include <platform/config.h>
@@ -83,7 +84,7 @@ const reg32 TrackRaceTypes = 0x94;             // int16 mask of the race types t
 const reg32 UrlRaceType = 0x2000;              // set only on the 47xx Speedway tracks
 const size_t TrackTextSize = 32;
 const reg32 CarTable = 0x008A1CCC;             // chunk 0x34600, before the track table in GLOBALB
-const reg32 CarCount = 46;
+const reg32 CarChunkSize = 0xC;                // bytes before the table: the chunk size, 8 more than the records
 const reg32 CarEntrySize = 0x890;
 const reg32 CarIndex = 0x840;
 const reg32 CarKind = 0x844;                   // 0 drivable, 2 traffic
@@ -103,6 +104,7 @@ const reg32 FrameCarry = 0x00865148;           // these three are read only by t
 const reg32 FrameMaxSixtieths = 0x007FB714;
 const reg32 FrameMin = 0x00865558;
 const reg32 FrameTicks = 0x00865140;           // 1/1800 s each
+const reg32 MotionBlurBoost = 0x00870900;      // float 0..1, read by the blur 0x5CC460
 const reg32 FramesRendered = 0x0086514C;       // incremented at the end of each frame by 0x57A050
 
 // World clock values after its reset 0x576CF0; 0x57A0E0 advances it each frame.
@@ -218,11 +220,17 @@ reg32 trackEntry(int track)
     return 0;
 }
 
+// Car records in the loaded table, added cars included.
+reg32 carCount(reg32 table)
+{
+    return table ? (rc::ld32(table - CarChunkSize) - 8) / CarEntrySize : 0;
+}
+
 // Entry of a drivable car index; 0 if none.
 reg32 carEntry(int index)
 {
     const reg32 table = rc::ld32(CarTable);
-    for (reg32 i = 0; table && i < CarCount; ++i)
+    for (reg32 i = 0; i < carCount(table); ++i)
     {
         const reg32 entry = table + i * CarEntrySize;
         if (rc::ld32(entry + CarKind) == 0 && int(rc::ld32(entry + CarIndex)) == index)
@@ -241,7 +249,7 @@ int findCar(const std::string& text)
         return carEntry(index) ? index : -1;
     }
     const reg32 table = rc::ld32(CarTable);
-    for (reg32 i = 0; table && i < CarCount; ++i)
+    for (reg32 i = 0; i < carCount(table); ++i)
     {
         const reg32 entry = table + i * CarEntrySize;
         if (rc::ld32(entry + CarKind) == 0 && key(guestText(entry, CarNameSize)) == k)
@@ -264,7 +272,7 @@ void applyCar()
     if (s_settings.car == "list")
     {
         const reg32 table = rc::ld32(CarTable);
-        for (reg32 i = 0; table && i < CarCount; ++i)
+        for (reg32 i = 0; i < carCount(table); ++i)
         {
             const reg32 entry = table + i * CarEntrySize;
             pf::logInfo("boot: car entry %u: index %d kind %u name \"%s\"", unsigned(i),
@@ -536,8 +544,9 @@ uint64_t writeShown(const char* path)
 [[noreturn]] void holdForever()
 {
     pf::sleepMs(500);
-    if (writeShown("ux0:data/NeedForSpeedUnderground2/hold.bmp"))
-        pf::logInfo("boot: held frame written to ux0:data/NeedForSpeedUnderground2/hold.bmp");
+    const std::string held = gameFolder() + "/hold.bmp";
+    if (writeShown(held.c_str()))
+        pf::logInfo("boot: held frame written to %s", held.c_str());
     for (;;)
     {
 #if defined(__vita__)
@@ -580,8 +589,8 @@ void shotAt(int raceFrame, int frame, int afterLoad)
         if (s.n != (s.kind == 'f' ? frame : s.kind == 'l' ? afterLoad : raceFrame))
             continue;
         pf::sleepMs(500);
-        char path[64];
-        snprintf(path, sizeof(path), "ux0:data/NeedForSpeedUnderground2/shot_%s%d.bmp",
+        char path[96];
+        snprintf(path, sizeof(path), "%s/shot_%s%d.bmp", gameFolder().c_str(),
                  s.kind == 'f' ? "f" : s.kind == 'l' ? "l" : "", s.n);
         const uint64_t hash = writeShown(path);
         pf::logInfo("boot: shot of %s frame %d: hash %08x%08x",
@@ -617,7 +626,7 @@ void frameEnded()
            int(rc::ld32(FramesRendered)), s_loadEnd ? int(rc::ld32(FramesRendered) - s_loadEnd) : -1);
     if (s_hold > 0 && state == RacingState && s_raceStart && rc::ld32(FramesRendered) - s_raceStart == reg32(s_hold))
     {
-        pf::logInfo("boot: holding the game thread at race frame %d", s_hold);
+        pf::logInfo("boot: holding the game thread at race frame %d, motion blur boost %.2f", s_hold, rc::ldf32(MotionBlurBoost));
         holdForever();
     }
 #endif
@@ -706,7 +715,8 @@ void configure(win32::WinApplication& app)
     s_settings.crowd = NFSU_DEV_BOOL("boot_crowd", false);
     s_settings.intro = !s_settings.freeRoam && NFSU_DEV_BOOL("boot_intro", false);
     s_settings.manual = (s_settings.freeRoam || s_settings.drag) && NFSU_DEV_BOOL("boot_manual", true);
-    s_settings.upgrades = s_settings.freeRoam ? std::min(std::max(NFSU_DEV_INT("boot_upgrades", 2), 0), 3) : 0;
+    s_settings.upgrades = s_settings.freeRoam || s_settings.drag
+                              ? std::min(std::max(NFSU_DEV_INT("boot_upgrades", s_settings.freeRoam ? 2 : 0), 0), 3) : 0;
     const int laps = std::min(std::max(NFSU_DEV_INT("boot_laps", 2), 1), 10);
     const bool hud = NFSU_DEV_BOOL("boot_hud", false);
     const bool audio = NFSU_DEV_BOOL("boot_audio", !NFSU_DEV_BOOL("virtual_clock", false));

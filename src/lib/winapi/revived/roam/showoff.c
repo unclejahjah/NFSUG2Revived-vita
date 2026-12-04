@@ -222,6 +222,9 @@ static int mem_ok(CPU *c){
     for (uint32_t i = 0; i < sz; i += 4) MR32(S.mem + i) = 0;
     return 1;
 }
+#ifdef SHOWOFF_VITA
+int roam_frame_heavy(void);   /* roam_game.c */
+#endif
 /* a car type's animations in (1), or on the way (0, loading them; -1: they can't be had) */
 static int bank_ready(CPU *c, uint32_t ti){
     uint32_t type = guest_ok(ti, 0xd4) ? MR32(ti + 0xd0u) : 0;
@@ -248,6 +251,11 @@ static int bank_ready(CPU *c, uint32_t ti){
         k->file = 0; k->st = 0;
     }
     if (k->tries >= 3) return -1;
+#ifdef SHOWOFF_VITA
+    /* not in a frame a car's load already took (test38: a car's loader step and this load in one frame, 114 ms; the
+     * load's call waits ~50 ms on the card): the next frame without one */
+    if (roam_frame_heavy()) return 0;
+#endif
     snprintf(path, sizeof path, "CARS\\%s\\PARTS_ANIMATIONS.BIN", nm);
     for (int i = 0; i < 64; i++) MR8(k->name + (uint32_t)i) = (uint8_t)path[i < (int)sizeof path ? i : 63];
     MR8(k->name + 63u) = 0;
@@ -491,11 +499,33 @@ __attribute__((weak)) void hood_draw_begin(CPU *c);
 __attribute__((weak)) void hood_draw_end(void);
 void sub_00620ae0_orig(CPU *c);
 #ifdef SHOWOFF_VITA
-static uint32_t plates_begin(uint32_t ri){ (void)ri; return 0; }   /* (no license plates of our own on the Vita) */
-static void plates_end(uint32_t before){ (void)before; }
+/* plates_vita.c: the car's own license plate while it is drawn (none where it is not built in) */
+__attribute__((weak)) uint32_t plates_vita_begin(uint32_t ri);
+__attribute__((weak)) void plates_vita_end(uint32_t before);
+static uint32_t plates_begin(uint32_t ri){ return plates_vita_begin ? plates_vita_begin(ri) : 0; }
+static void plates_end(uint32_t before){ if (plates_vita_end) plates_vita_end(before); }
 #else
 uint32_t plates_begin(uint32_t ri);               /* plates.c: the car's own license plate while it is drawn */
 void plates_end(uint32_t before);
+#endif
+#ifdef SHOWOFF_VITA
+/* Other cars a level of detail sooner in free roam (the Vita: with players about, the game's thread runs 33-42 ms a frame,
+ * 1,300-1,800 draws against ~970 alone; test39).  0x620AE0 picks a car's LOD by its size on screen (0x621162: the next
+ * LOD while the size is under 0x7A66DC[i]: 40, 30, 20, then 40, 20, 10 for the second row), from the render info's
+ * first (+0x34), clamped at 3.  While a car not driven by a human (a friend's, an AI's, traffic) is drawn out in the
+ * world those sizes are LOD_SCALE times theirs, put back after: your own car, the front end and races are as they were. */
+#define G_LOD_SIZES    0x007a66dcu
+#define LOD_SCALE      2.0f
+static int lod_scaled(uint32_t ri, float *keep){
+    uint32_t car = guest_rd32(ri), rec = guest_ok(car, 0x18) ? guest_rd32(car + CAR_REC) : 0;
+    if (!guest_ok(rec, 8) || MR32(rec + 4u) == 1u || !roam_world()) return 0;
+    for (uint32_t i = 0; i < 8u; i++){ keep[i] = MRF32(G_LOD_SIZES + 4u * i); MRF32(G_LOD_SIZES + 4u * i) = keep[i] * LOD_SCALE; }
+    return 1;
+}
+static void lod_back(const float *keep){ for (uint32_t i = 0; i < 8u; i++) MRF32(G_LOD_SIZES + 4u * i) = keep[i]; }
+#else
+static int lod_scaled(uint32_t ri, float *keep){ (void)ri; (void)keep; return 0; }
+static void lod_back(const float *keep){ (void)keep; }
 #endif
 void sub_00620ae0(CPU *c){                       /* the car's drawing */
     if (photo_hides(c->ecx)){ POP32(c->eip); c->esp += 0x30u; return; }   /* (thiscall, ret 0x30) */
@@ -504,9 +534,11 @@ void sub_00620ae0(CPU *c){                       /* the car's drawing */
     uint32_t plate = plates_begin(c->ecx);
     if (stance_draw_begin) stance_draw_begin(c);
     if (hood_draw_begin) hood_draw_begin(c);
+    float lods[8]; int lod = lod_scaled(c->ecx, lods);
     uint32_t b = 0, keep[2]; Car *k = drawn(c->ecx, &b);
     if (!k){
         sub_00620ae0_orig(c);
+        if (lod) lod_back(lods);
         if (hood_draw_end) hood_draw_end();
         if (stance_draw_end) stance_draw_end();
         plates_end(plate); if (carpaint_drawn) carpaint_drawn(); return;
@@ -515,6 +547,7 @@ void sub_00620ae0(CPU *c){                       /* the car's drawing */
     uint32_t rec = trunk_rec(k), kind = 0; uint8_t shoot = 0;
     if (rec){ shoot = MR8(G_SHOWCASE); kind = MR32(rec + 4u); MR8(G_SHOWCASE) = 1; MR32(rec + 4u) = 1u; }
     sub_00620ae0_orig(c);
+    if (lod) lod_back(lods);
     if (rec){ MR8(G_SHOWCASE) = shoot; MR32(rec + 4u) = kind; }
     take_off(b, keep);
     if (hood_draw_end) hood_draw_end();

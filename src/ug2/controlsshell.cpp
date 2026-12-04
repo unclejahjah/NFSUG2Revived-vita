@@ -403,6 +403,36 @@ void toggleEntryHold(int index)
     pf::logInfo("controlsshell: %s %s", key.c_str(), had ? "Press" : "Hold");
 }
 
+// shared_binds: the buttons of the second actions (controlsdata::Seconds)
+controlsdata::Seconds loadSeconds()
+{
+    return controlsdata::parseSeconds(options::cfgRaw("shared_binds").c_str());
+}
+
+void saveSeconds(const controlsdata::Seconds& seconds)
+{
+    const std::string text = controlsdata::secondsText(seconds);
+    if (text != controlsdata::secondsText(loadSeconds()) && !options::cfgSet("shared_binds", text.c_str()))
+        pf::logError("controlsshell: shared_binds not saved");
+}
+
+// Bit per race action set to Hold (hold_binds, and headlights_mode for Headlights): a Press one and a Hold one may
+// share a button (Jah 2026-12-02)
+uint32_t holdActions()
+{
+    uint32_t mask = 0;
+    for (int e = 0; e < controlsdata::EntryCount; ++e)
+    {
+        const uint32_t action = controlsdata::entryAction(controlsdata::Entry(e));
+        if (!action || action >= 32 || !controlsdata::entryHoldable(controlsdata::Entry(e)))
+            continue;
+        const bool hold = e == controlsdata::EntryHeadlights ? options::cfgRaw("headlights_mode") == "hold" : entryHeld(e);
+        if (hold)
+            mask |= 1u << action;
+    }
+    return mask;
+}
+
 std::string entryModeText(int index)
 {
     if (index == controlsdata::EntryHeadlights)
@@ -454,7 +484,8 @@ void rowTexts(win32::WinApplication* app, x86::CPU& cpu, const Row& r)
         break;
     case KindEntry:
     {
-        const std::string shown = customize::entryValue(controlstore::active(controlslink::backend()), controlsdata::Entry(r.index));
+        const std::string shown = customize::entryValue(controlstore::active(controlslink::backend()), loadSeconds(),
+                                                        controlsdata::Entry(r.index));
         setText(app, cpu, label, Entries[r.index]);
         fitLabel(app, cpu, label, Entries[r.index]);
         if (!shown.empty())
@@ -660,7 +691,10 @@ void finishWait(win32::WinApplication* app, x86::CPU& cpu)
     else
     {
         const int typeBefore = controlstore::type(store);
-        const bool changed = controlstore::bindEntry(store, w.entry, w.control);
+        // a Press action and a Hold action may share the button; one of the same mode is replaced (Jah 2026-12-02)
+        controlsdata::Seconds seconds = loadSeconds();
+        const bool changed = controlstore::bindEntryShared(store, w.entry, w.control, &seconds, holdActions());
+        saveSeconds(seconds);
         BIND_LOG("controlsshell: bind %s to %s (%s, frame %d): %s", name.c_str(), ControlNames[w.control], w.found.c_str(), s_wait.frames,
                  changed ? "written" : "no change");
         if (changed)
@@ -773,7 +807,9 @@ void removeHighlighted(win32::WinApplication* app, x86::CPU& cpu)
         return;
     controlstore::Backend& store = controlslink::backend();
     const int typeBefore = controlstore::type(store);
-    const bool changed = controlstore::removeEntry(store, controlsdata::Entry(r->index));
+    controlsdata::Seconds seconds = loadSeconds();
+    const bool changed = controlstore::removeEntryShared(store, controlsdata::Entry(r->index), &seconds);
+    saveSeconds(seconds);
     BIND_LOG("controlsshell: remove %s: %s", entryName(r->index).c_str(), changed ? "written" : "nothing bound, no change");
     if (!changed)
         return;

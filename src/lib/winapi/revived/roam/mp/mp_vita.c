@@ -113,8 +113,9 @@ int career_fe_active(const char *name){
     }
     return 0;
 }
-/* the pause menu's Save, or a save screen up (savegame.c: the port's own Save has no pending state here) */
-int savegame_busy(void){ return career_fe_active("MC_Main.fng"); }
+/* the pause menu's Save (src/ug2/careerxyz.cpp) running, or a save screen up (savegame.c) */
+int careerxyz_saving(void);
+int savegame_busy(void){ return careerxyz_saving() || career_fe_active("MC_Main.fng"); }
 
 /* ---- keys ------------------------------------------------------------------------------------- */
 void autotest_tap(unsigned dik, long frames){ (void)frames; roam_vita_tap(dik); }
@@ -123,14 +124,7 @@ void autotest_tap(unsigned dik, long frames){ (void)frames; roam_vita_tap(dik); 
 #define C_TABLE   0x9bd8u     /* garage.c: the career's 91 car records' table */
 #define TABLE_N   91u
 #define R_HANDLE  0x08u
-uint32_t garage_find(uint32_t db, uint32_t h){
-    if (!h || !guest_ok(db + C_TABLE, 4u * TABLE_N)) return 0;
-    for (uint32_t i = 0; i < TABLE_N; i++){
-        uint32_t r = MR32(db + C_TABLE + 4u * i);
-        if (r && guest_ok(r, R_HANDLE + 3u) && MR32(r + R_HANDLE) == h) return r;
-    }
-    return 0;
-}
+/* garage_find: src/ug2/garage.cpp (slots 6-10 too) */
 
 /* ---- texts of our own ----------------------------------------------------------------------------- */
 #define OWN_MAX 16

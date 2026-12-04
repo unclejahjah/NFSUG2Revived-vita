@@ -75,6 +75,15 @@ std::string shownModValue(const ModView& view, const std::string& value)
     return value;
 }
 
+std::string vanillaNote(const ModView& view, const std::string& value)
+{
+    if (view.own)
+        return std::string();
+    if (value == view.vanilla)
+        return "(vanilla)";
+    return view.kind == ModKind::Bool ? std::string() : "vanilla " + shownModValue(view, view.vanilla);
+}
+
 std::string valueOf(const Setting& s, const std::string& cfgText)
 {
     std::string raw;
@@ -476,13 +485,22 @@ void Configurator::changeValue(int direction, int steps)
             mod.current = steppedValue(mod.view, mod.current, direction, steps);
             return;
         }
-        if (mod.current == "0" && m_files && mod.view.id >= 0 && mod.view.downloadSpace &&
-            !m_files->requirementsMet(mod.view.id))
+        const bool on = mod.current == "0";
+        mod.current = on ? "1" : "0";
+        if (m_files)
+            sendValues();
+        const bool files = m_files && mod.view.id >= 0;
+        if (!on || (files ? m_files->requirementsMet(mod.view.id) : mod.view.requirements.empty()))
+            return;
+        if (files && mod.view.downloadSpace)
         {
             m_download = modAt(index);
             m_askDownload = true;
+            return;
         }
-        mod.current = mod.current == "0" ? "1" : "0";
+        mod.current = "0";
+        if (m_files)
+            sendValues();
         return;
     }
     Row& row = configRow(index);
@@ -667,6 +685,17 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
         for (uint64_t& since : m_heldSince)
             since = 0;
     };
+    auto runSave = [&](int job) {
+        m_progress = ModFiles::Progress();
+        m_stopping = false;
+        m_complete = false;
+        m_saving = true;
+        if (m_files->startSave(job, &m_error))
+            return enter(Screen::Downloading);
+        m_saving = false;
+        revertGroup();
+        enter(Screen::DownloadError);
+    };
     switch (m_screen)
     {
     case Screen::Splash:
@@ -692,6 +721,22 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
         else if ((pressed & BtnCross) || tap == 1)
         {
             const bool save = m_screen == Screen::ConfirmSave;
+            const int job = save && m_files ? (sendValues(), m_files->saveJob()) : -1;
+            if (job >= 0)
+            {
+                for (size_t i = 0; i < m_mods.size(); ++i)
+                    if (m_mods[i].view.id == job)
+                        m_download = int(i);
+                m_forSave = !m_files->requirementsMet(job);
+                if (m_forSave)
+                {
+                    m_offer = m_files->offer(job);
+                    enter(Screen::ConfirmDownload);
+                }
+                else
+                    runSave(job);
+                return Outcome::Running;
+            }
             enter(Screen::Launch);
             return save ? Outcome::SaveAndBoot : Outcome::Boot;
         }
@@ -710,8 +755,11 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
         else if ((pressed & BtnCross) || tap == 1)
         {
             m_progress = ModFiles::Progress();
+            m_progress.phase = m_offer.fromZip ? ModFiles::Phase::Check : ModFiles::Phase::Download;
+            m_progress.file = m_offer.fromZip ? m_offer.zip : std::string();
             m_stopping = false;
             m_complete = false;
+            sendValues();
             if (m_files->start(m_mods[m_download].view.id, &m_error))
                 enter(Screen::Downloading);
             else
@@ -733,10 +781,31 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
         }
         m_progress = m_files->progress();
         const ModFiles::Phase phase = m_progress.phase;
+        if (m_saving && (phase == ModFiles::Phase::Done || phase == ModFiles::Phase::Failed ||
+                         phase == ModFiles::Phase::Cancelled))
+        {
+            m_files->finish();
+            m_saving = false;
+            if (phase == ModFiles::Phase::Done)
+            {
+                enter(Screen::Launch);
+                return Outcome::SaveAndBoot;
+            }
+            revertGroup();
+            m_error = m_progress.error;
+            enter(phase == ModFiles::Phase::Failed ? Screen::DownloadError : Screen::Manager);
+            return Outcome::Running;
+        }
         if (phase == ModFiles::Phase::Done && m_files->requirementsMet(m_mods[m_download].view.id))
         {
             m_files->finish();
             endDownload(true);
+            if (m_forSave)
+            {
+                m_forSave = false;
+                runSave(m_mods[m_download].view.id);
+                return Outcome::Running;
+            }
             m_complete = true;
             m_progress.fraction = 1.0f;
             if (m_screen == Screen::ConfirmStop)
@@ -846,6 +915,7 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
     if (m_askDownload)
     {
         m_askDownload = false;
+        m_offer = m_files->offer(m_mods[m_download].view.id);
         enter(Screen::ConfirmDownload);
         return Outcome::Running;
     }
@@ -853,16 +923,45 @@ Outcome Configurator::update(const Input& input, uint64_t nowUs)
     return Outcome::Running;
 }
 
+void Configurator::sendValues()
+{
+    std::vector<std::pair<int, std::string>> values;
+    for (const Mod& mod : m_mods)
+        if (mod.view.id >= 0)
+            values.push_back({ mod.view.id, mod.current });
+    m_files->values(values);
+}
+
+void Configurator::revertGroup()
+{
+    for (Mod& mod : m_mods)
+        if (mod.view.id >= 0 && mod.view.downloadName == m_mods[m_download].view.downloadName)
+            mod.current = mod.initial;
+}
+
 void Configurator::endDownload(bool installed)
 {
-    m_mods[m_download].current = installed ? "1" : "0";
+    if (!m_forSave)
+        m_mods[m_download].current = installed ? "1" : "0";
+    else if (!installed)
+    {
+        revertGroup();
+        m_forSave = false;
+    }
     if (!installed)
         return;
     for (Mod& mod : m_mods)
     {
-        if (mod.view.downloadName == m_mods[m_download].view.downloadName && mod.view.id >= 0 &&
-            m_files->requirementsMet(mod.view.id))
+        if (mod.view.downloadName != m_mods[m_download].view.downloadName || mod.view.id < 0)
+            continue;
+        if (m_files->requirementsMet(mod.view.id))
             mod.view.requirements.clear();
+        const std::string saved = m_files->savedValue(mod.view.id);
+        if (saved.empty())
+            continue;
+        if (mod.current == mod.initial)
+            mod.current = saved;
+        mod.initial = saved;
     }
 }
 
@@ -888,12 +987,22 @@ std::string Configurator::popupText() const
     case Screen::ConfirmDownload:
     {
         const ModView& view = m_mods[m_download].view;
-        return "This mod requires files for " + view.downloadName + " to be downloaded from " +
-               (view.downloadFrom.empty() ? "the internet" : view.downloadFrom) + ". Total free space required: " +
-               megabytes(view.downloadSpace, true) + ". Begin download?";
+        const std::string space = "Total free space required: " +
+                                  megabytes(m_offer.space ? m_offer.space : view.downloadSpace, true) + ". ";
+        if (m_offer.fromZip)
+            return "This mod requires files for " + view.downloadName + ".\n" + m_offer.zip + " was found in " +
+                   m_offer.folder + "\n" + space + "Install from it?";
+        return (m_offer.problem.empty() ? std::string() : m_offer.problem + "\n") + "This mod requires files for " +
+               view.downloadName + " to be downloaded from " +
+               (view.downloadFrom.empty() ? "the internet" : view.downloadFrom) + ". " + space + "Begin download?" +
+               (m_offer.problem.empty() && !m_offer.zip.empty()
+                    ? "\nOr copy " + m_offer.zip + " to " + m_offer.folder + " and switch it on again."
+                    : std::string());
     }
     case Screen::ConfirmStop:
-        return "Stop the download? The files fetched so far will be removed.";
+        return m_saving ? "Stop the install? The mod stays as it was and its switches go back."
+               : m_offer.fromZip ? "Stop the install? The files unpacked so far will be removed. The zip stays."
+                        : "Stop the download? The files fetched so far will be removed.";
     case Screen::DownloadError:
         return m_error;
     default:
@@ -904,18 +1013,21 @@ std::string Configurator::popupText() const
 std::string Configurator::progressText() const
 {
     if (m_complete)
-        return "Install complete";
+        return m_progress.step.empty() ? "Install complete" : m_progress.step;
     if (m_stopping)
         return "Cancelling...";
     switch (m_progress.phase)
     {
+    case ModFiles::Phase::Check:
+        return "Checking " + m_progress.file + ": " + megabytes(m_progress.downloaded, false) + " / " +
+               megabytes(m_progress.total, false);
     case ModFiles::Phase::Download:
         return (m_progress.file.empty() ? std::string() : m_progress.file + ": ") +
                megabytes(m_progress.downloaded, false) + " / " + megabytes(m_progress.total, false);
     case ModFiles::Phase::Unpack:
         return m_progress.file.empty() ? "Unpacking..." : "Unpacking " + m_progress.file + "...";
     default:
-        return "Installing...";
+        return m_progress.step.empty() ? "Installing..." : m_progress.step;
     }
 }
 

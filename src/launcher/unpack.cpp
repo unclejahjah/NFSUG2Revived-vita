@@ -2,6 +2,7 @@
 // used, it does not suit the Vita).
 
 #include "unpack.h"
+#include <platform/sha256.h>
 #include <archive.h>
 #include <archive_entry.h>
 #include <algorithm>
@@ -115,6 +116,7 @@ bool extract(const std::string& path, const std::vector<Entry>& entries, const s
             break;
         }
         uint64_t bytes = 0;
+        pf::Sha256 hash;
         la_ssize_t n = 0;
         bool failed = false;
         while ((n = archive_read_data(a, block, BlockBytes)) > 0)
@@ -132,6 +134,8 @@ bool extract(const std::string& path, const std::vector<Entry>& entries, const s
                 break;
             }
             bytes += uint64_t(n);
+            if (!entry.sha256.empty())
+                hash.update(reinterpret_cast<const uint8_t*>(block), size_t(n));
             if (done)
                 *done += uint64_t(n);
         }
@@ -148,6 +152,11 @@ bool extract(const std::string& path, const std::vector<Entry>& entries, const s
         if (!failed && bytes != entry.bytes)
         {
             *error = "Unexpected size of " + entry.from + " in the archive: " + std::to_string(bytes) + " bytes";
+            failed = true;
+        }
+        if (!failed && !entry.sha256.empty() && hash.hex() != entry.sha256)
+        {
+            *error = "Unexpected contents of " + entry.from + " in the archive (SHA-256 mismatch)";
             failed = true;
         }
         if (failed)
@@ -174,6 +183,26 @@ bool extract(const std::string& path, const std::vector<Entry>& entries, const s
     free(block);
     archive_read_free(a);
     return ok;
+}
+
+bool onlyLinks(const std::string& path)
+{
+    archive* a = archive_read_new();
+    archive_read_support_format_zip(a);
+    bool links = archive_read_open_filename(a, path.c_str(), ReadBytes) == ARCHIVE_OK;
+    size_t files = 0;
+    archive_entry* e = nullptr;
+    int status = links ? ARCHIVE_OK : ARCHIVE_FATAL;
+    while (links && (status = archive_read_next_header(a, &e)) == ARCHIVE_OK)
+    {
+        const std::string name = entryName(e);
+        if (name.empty() || name.back() == '/' || archive_entry_filetype(e) == AE_IFDIR)
+            continue;
+        ++files;
+        links = name.size() > 4 && sameName(name.substr(name.size() - 4), ".url");
+    }
+    archive_read_free(a);
+    return links && files > 0 && status == ARCHIVE_EOF;
 }
 
 }}}

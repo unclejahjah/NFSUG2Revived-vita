@@ -221,6 +221,27 @@ bool removeEntry(Backend& backend, controlsdata::Entry entry)
     return controlsdata::unbindEntry(&next, entry) && keepIfChanged(backend, before, next);
 }
 
+bool bindEntryShared(Backend& backend, controlsdata::Entry entry, controlsdata::Control control, controlsdata::Seconds* seconds,
+                     uint32_t holdActions)
+{
+    const Record before = active(backend);
+    Record next = before;
+    const controlsdata::Seconds had = *seconds;
+    if (!controlsdata::bindControlShared(&next, seconds, entry, control, holdActions))
+        return false;
+    const bool recordChanged = keepIfChanged(backend, before, next);
+    return recordChanged || memcmp(&had, seconds, sizeof(had)) != 0;
+}
+
+bool removeEntryShared(Backend& backend, controlsdata::Entry entry, controlsdata::Seconds* seconds)
+{
+    const Record before = active(backend);
+    Record next = before;
+    const controlsdata::Seconds had = *seconds;
+    const bool changed = controlsdata::unbindEntryShared(&next, seconds, entry) && keepIfChanged(backend, before, next);
+    return changed || memcmp(&had, seconds, sizeof(had)) != 0;
+}
+
 Record forProfile(Backend& backend)
 {
     return custom(backend);
@@ -236,6 +257,7 @@ bool importProfile(Backend& backend, const Record& profile)
     if (has(backend))
         return false;
     Record clean = profile;
+    controlsdata::rightStickToFreeLook(&clean);
     controlsdata::onePerAction(&clean);
     setCustom(backend, clean);
     return true;

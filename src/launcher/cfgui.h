@@ -8,6 +8,7 @@
 #include <platform/settings.h>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ug2 { namespace cfgui {
@@ -76,6 +77,7 @@ int centredAscent(const Font& reference, FontSize size, int capHeight);
 const Font* openSystemFont();
 void closeSystemFont();
 
+const int MaxPopupLines = 8;
 const int Width = 960;
 const int Height = 544;
 const uint64_t SplashUs = 3000000;
@@ -95,10 +97,12 @@ struct ModView
     std::string reset;                  // the value Square and Select's reset give; empty: "0"
     std::string vanilla = "0";          // the value that leaves the game as it is
     bool vanillaChoice = false;         // Int: a first choice "Vanilla" (value empty) before min, the key left out
+    bool own = false;                   // the port's own switch, which has no vanilla state
     std::vector<std::string> details;   // the description panel, paragraph by paragraph
-    std::string requirements;           // unmet: the setting's requirementsString; the value stays editable
-    bool enabled = false;               // as the ini says
+    std::string requirements;           // unmet: the setting's requirementsString; only a download can switch it on
+    bool enabled = false;               // as the game runs it: on in the ini and every requirement met
     bool supported = true;              // false: a key of the mod's ini the port does not implement yet
+    std::string unsupportedLabel;       // after an unsupported key's value; empty: "(unsupported)"
     std::string value;                  // as read: an unsupported key's, shown greyed, or a non-Bool supported key's
     int id = -1;                        // the registry feature (mods::Id) of a supported key
     std::string file;                   // full path of the group's ini
@@ -116,27 +120,48 @@ std::string resetOf(const ModView& view);
 std::string steppedValue(const ModView& view, const std::string& value, int direction, int steps);
 // As the row shows it: on/off, the Enum's label, Vanilla, or the number.
 std::string shownModValue(const ModView& view, const std::string& value);
+// A row's grey note; none on port-owned switches.
+std::string vanillaNote(const ModView& view, const std::string& value);
 
 // The Mods tab's file checks and downloads, kept out of the screen code; the launcher's is ModDownloads.
 class ModFiles
 {
 public:
-    enum class Phase { Download, Unpack, Install, Done, Failed, Cancelled };
+    enum class Phase { Check, Download, Unpack, Install, Done, Failed, Cancelled };
     struct Progress
     {
         Phase phase = Phase::Download;
-        float fraction = 0.0f;          // of the whole bar: download to 0.5, unpack to 0.9, install to 1
+        float fraction = 0.0f;          // of the whole bar: check and download to 0.5, unpack to 0.9, install to 1
         uint64_t downloaded = 0;
         uint64_t total = 0;             // all archives' size
-        std::string file;               // the archive being fetched or unpacked
+        std::string file;               // the archive being checked, fetched or unpacked
+        std::string step;               // Install, Done: what a launcher installer is doing or did, or empty
         std::string error;              // one line, when Failed
     };
 
     virtual ~ModFiles() {}
+    // The Mods tab's values by feature, before checks and starts.
+    virtual void values(const std::vector<std::pair<int, std::string>>& values) { (void)values; }
     // id: the registry feature (ModView::id).
     virtual bool requirementsMet(int id) = 0;
+    // The feature's saved value after an install; empty: unknown.
+    virtual std::string savedValue(int id) { (void)id; return std::string(); }
+    // Where a feature's files can come from; the next start uses it.
+    struct Offer
+    {
+        bool fromZip = false;           // the player's zip, without the network
+        std::string zip;                // that zip's name, or the missing one's; empty: none is taken
+        std::string folder;             // the player's folder
+        std::string problem;            // why the player's zip cannot be used, a sentence
+        uint64_t space = 0;             // free bytes needed
+    };
+    virtual Offer offer(int id) { (void)id; return Offer(); }
     // Takes the lock, checks space, starts; false: *error set.
     virtual bool start(int id, std::string* error) = 0;
+    // A feature whose files Save must install first; -1: none.
+    virtual int saveJob() { return -1; }
+    // As start, for saveJob's work.
+    virtual bool startSave(int id, std::string* error) { (void)id; *error = "Nothing to install."; return false; }
     virtual Progress progress() = 0;
     virtual void cancel() = 0;
     // After Done, Failed or Cancelled: joins, releases the lock.
@@ -188,6 +213,7 @@ public:
     // Null: every switch just toggles, as before.
     void setModFiles(ModFiles* files) { m_files = files; }
     std::string popupText() const;                          // the download screens' message, else empty
+    std::vector<std::string> popupLines(const Font& font) const;    // as drawn, at most MaxPopupLines of them
     std::string progressText() const;                       // below the progress bar
     float progressFraction() const { return m_progress.fraction; }
     bool progressPrompt() const { return !m_stopping && !m_complete; }    // Circle Cancel under the bar
@@ -264,6 +290,8 @@ private:
     void drawPopupFrame(Painter& p, const std::vector<std::string>& lines, bool choices) const;
     void drawProgress(Painter& p) const;
     void endDownload(bool installed);
+    void revertGroup();
+    void sendValues();
 
     std::string m_cfgText;
     std::string m_registryText;
@@ -305,7 +333,10 @@ private:
     bool m_askDownload = false;         // the switch asked for a download this update
     bool m_stopping = false;            // cancelled, waiting for the work to end
     bool m_complete = false;            // installed; the dialog waits for any button
+    bool m_saving = false;              // the work runs for Save; then it closes
+    bool m_forSave = false;             // the download Save asked for; its work follows
     ModFiles::Progress m_progress;
+    ModFiles::Offer m_offer;            // the download pop-up's
     std::string m_error;
 };
 

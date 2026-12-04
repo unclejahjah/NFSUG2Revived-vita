@@ -28,6 +28,9 @@ RETURN_ADDRESS_SITES = [
     0x581475,   # GameLoop's second debug hook call (0x4022C0): free roam (src/ug2/freeroam.cpp), as NFSU2FreeRoam.asi
     0x6370de, 0x63716b,   # the stock parts' (0x637040) calls of UpdatePartsEnabled: skipped while free roam builds a car
     0x6005db,   # Player::Update's HUD step (0x600590) calling the HUD update 0x4EC5A0: free roam's names over the cars
+    0x600595,   # ... and its call of the HUD parts' bits 0x600090: the Bank and the top-left box only when they say something
+    0x581891, 0x58194a,   # the race flow step's (0x581820) region compares (strcmp 0x43DC30): the tunnel's map for free roam only
+    0x602eea,   # the World Map key's (Player input 0x602BD0) "is there a map?" (0x500B60): none on a race track's map
 ]
 
 # Guest functions replaced by hand-written native code (native::sub_<address>, src/ug2/native.cpp).
@@ -60,7 +63,7 @@ NATIVE_OVERRIDES = [
     0x5425a0,   # package chunk unload (cdecl; chunk): a replaced package's own chunk is unloaded (src/ug2/ownscreens.cpp)
     # Front touch (src/ug2/padbind.cpp)
     0x50b460,   # FE mouse cursor draw (cdecl; x, y): never drawn
-    # NFSU/NFSU2 Visual Reputation Remover 1.1 (src/ug2/novisrep.h)
+    # NFSU/NFSU2 Visual Reputation Remover 1.1 (src/mods/no_visual_rep/no_visual_rep.h)
     0x5234c0,   # visual rating (thiscall, ret 4; st0): fixed per game stage (src/ug2/native/sub_5234c0.cpp)
     # Forwarding placeholders for the hot-function conversions (src/ug2/native/stubs.cpp, tools/native/placeholders.txt)
     0x5cf420, 0x5bc300, 0x61b670, 0x5bdde0, 0x5c5930, 0x5d6570,
@@ -72,6 +75,8 @@ NATIVE_OVERRIDES = [
     0x5dd360, 0x5abdf0,
     # Offload counters: category wrappers (src/ug2/native/sub_61d4b0.cpp, sub_6316d0.cpp, sub_631250.cpp)
     0x61d4b0, 0x6316d0, 0x631250,
+    # Motion blur at half size (src/ug2/native/sub_5cc460.cpp)
+    0x5cc460,
     # Garage camera orbit with the right stick (src/ug2/native/sub_4a5d90.cpp)
     0x4a5d90,
     # GameLoop's debug hook (empty, ret), called at 0x581470 and 0x581475 between World::DoTimestep and the camera,
@@ -80,7 +85,7 @@ NATIVE_OVERRIDES = [
     # ... and the HUD update (0x4EC5A0), whose call at 0x6005DB is where the names over friends' cars are placed
     0x4ec5a0,
     # ... and CarPartDB::NewGetCarPart remembered while free roam builds a friend's car (src/ug2/carpart_cache.cpp)
-    0x61b980, 0x61bcd0,
+    0x61b980,   # (0x61BCD0 too, overridden with NFSU2 Unlimiter below: src/ug2/native/sub_61bcd0.cpp asks carpart_cache first)
     # Free roam's car loads timed inside (src/ug2/roam_probe.cpp): SetRideInfo's and CarLoader::Load's callees
     0x413440, 0x5b5350, 0x639ce0, 0x5aec20, 0x63a440, 0x63a360, 0x63a610, 0x63a5a0, 0x5f5010, 0x5f46a0, 0x63ae70, 0x57ef60, 0x63a1b0, 0x637840, 0x633b00, 0x633c30, 0x633b90, 0x57cac0, 0x43cd10,
     # ... one level further in: SetRideInfo's 0x63A5A0 -> 0x638190, and CarLoader::Load's 0x633B90 and 0x57CAC0
@@ -112,6 +117,9 @@ NATIVE_OVERRIDES = [
     # ... and the hood off (stance_vita.c, src/ug2/showoff_hooks.cpp): the hood's state and how far it is open, while a
     # car with its hood off is drawn
     0x433cd0, 0x434610,
+    # The phone's pages of ours (src/ug2/phone_hooks.cpp, phone_vita.c) in the Cingular SMS screen: its constructor,
+    # its message list's rebuild and its NotificationMessage
+    0x4e1bf0, 0x4cc900, 0x4ccc10, 0x4b2040,
     # Controls in registry.txt (src/ug2/controlslink.cpp): the profile's control load and save
     0x5b9570, 0x5b9420,
     # Customize's bind wait takes the PC pad capture's button, axis and hat (src/ug2/native/sub_5b8460.cpp, sub_5b8250.cpp,
@@ -173,6 +181,43 @@ NATIVE_OVERRIDES = [
     0x577b10, 0x493f20, 0x494dd0, 0x494b10,
     # Movie frame conversion, YV12 to 32-bit pixels (cdecl; src/ug2/native/sub_700150.cpp)
     0x700150,
+    # NFSU2 Unlimiter 3.1.1.1337 [Car capacity]: LoaderPerformanceConfigChunk, then its fill-up (src/ug2/native/sub_599440.cpp)
+    0x599440,
+    # NFSU2 Unlimiter 3.1.1.1337 [Main] EnableExtraCustomization (src/ug2/native/sub_<hex>.cpp): CustomizeNeonMenu::Setup,
+    # IceSelectionScreen::Setup, ChooseRimBrand::Setup, IsRimAvailable, RimsBrowser::RefreshHeader,
+    # ChooseDecalCategory::Setup, CarCustomizeManager::GetLayoutPart, GetPartsList, ChoosePaintScreen::ScrollPaintTypes,
+    # RideInfo::SetPart, RideInfo::UpdatePartsEnabled, RidePhysicsInfo::RebuildPhysicsInfo
+    0x548010, 0x5593e0, 0x546520, 0x539b70, 0x5468a0, 0x5469f0, 0x521940, 0x5449c0, 0x55d0d0, 0x631d20, 0x61bcd0,
+    0x5b4dc0,
+    # nfsu2.xyz's same weather for everyone in free roam (nfsu2-web overrides.c): the rain at a place reads a shared
+    # clock (src/ug2/native/sub_61e380.cpp)
+    0x61e380,
+    # nfsu2.xyz's unique parts in every car's shops after Caleb (nfsu2-web uniques.c): the shops' career check of a part
+    # (src/ug2/careerxyz.cpp)
+    0x515500,
+    # nfsu2.xyz's Race again (src/ug2/careerxyz.cpp): the career's refresh of the open races, StartRace, the movie after
+    # a race, a race card's No
+    0x527d30, 0x541160, 0x513a50, 0x5138f0,
+    # nfsu2.xyz's 10 garage slots and Trade Car (nfsu2-web garage.c, src/ug2/garage.cpp): the cars' finds, walk and count,
+    # the race setups, new profile/career/slots, the stages, the profile's payload, its "anything to save?", the cars'
+    # and the profile's loads, the shop's buys, the help bar's button text, UI_CareerCarSelect's messages
+    0x503510, 0x503680, 0x5035c0, 0x5162d0, 0x534850, 0x525ed0, 0x526970, 0x53feb0, 0x52a5d0, 0x516480, 0x532830,
+    0x551320, 0x532cf0, 0x52a280, 0x52a4c0, 0x516850, 0x5344d0, 0x547570, 0x52d330, 0x4dfc50,
+    # nfsu2.xyz's hidden vinyl category after Sponsor (nfsu2-web vinylcat.c, src/ug2/native/sub_545920.cpp): the shop's
+    # category add
+    0x545920,
+    # nfsu2.xyz's Bank and top-left box only when they say something (nfsu2-web hudbank.c, src/ug2/native/sub_600090.cpp):
+    # the HUD parts' bits
+    0x600090,
+    # nfsu2.xyz's Art Factory 28-34 (nfsu2-web vinylpacks.c, src/ug2/native/sub_636be0.cpp): the car part database's loader
+    0x636be0,
+    # the Open Construction Tunnel's map in free roam only (src/ug2/native/sub_43dc30.cpp): strcmp, from the race flow
+    # step's region compares
+    0x43dc30,
+    # nfsu2.xyz's Tracks, free roam on the race tracks' maps (nfsu2-web travel.c, src/lib/winapi/revived/roam/travel_vita.c):
+    # free roam's setup (src/ug2/native/sub_540780.cpp), the career's "is there a map?" (sub_500b60.cpp) and the outrun
+    # challengers' "an outrun due?" (sub_41ace0.cpp)
+    0x540780, 0x500b60, 0x41ace0,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.
@@ -244,6 +289,20 @@ PATCHES = [
     (0x54163b, 'd0d0c87f', 'ffffffff'),
     (0x556f1d, 'd0d0c87f', 'ffffffff'),
     (0x5627bd, 'd0d0c87f', 'ffffffff'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Car capacity] performance config: the table pair 0x86B0C8/0x86B0CC (46 entries of 8
+    # bytes) moves to 512 ints at 0x7E7400 (zero bytes past .rdata, src/ug2/unlimiter.h): LoaderPerformanceConfigChunk
+    # 0x599440, GetMinMaxPerformanceMeasure 0x59A450, RidePhysicsInfo::GetPerformanceMeasure and MatchPerformance
+    (0x59945d, 'ccb08600', '04747e00'),
+    (0x59a457, 'ccb08600', '04747e00'),
+    (0x59a460, 'ccb08600', '04747e00'),
+    (0x5b69cf, 'ccb08600', '04747e00'),
+    (0x5b6b41, 'ccb08600', '04747e00'),
+    (0x5b6ba8, 'ccb08600', '04747e00'),
+    (0x59a46e, 'c8b08600', '00747e00'),
+    (0x5b6b33, 'c8b08600', '00747e00'),
+    (0x5b6b99, 'c8b08600', '00747e00'),
+    # and the loader's end bound 0x86B23C -> int 511 of the table (255 entries)
+    (0x59946e, '3cb28600', 'fc7b7e00'),
 ]
 THREAD_SEGMENTS = []
 
@@ -253,8 +312,6 @@ MOD_SWITCHES = [
     # NFSU/NFSU2 Visual Reputation Remover 1.1 [NFSU2] RemoveVisualRep: customization screen step 0x557EC0, NOP run 0x557EDE-0x557EEF:
     # the five pushes stay, the call of 0x555D00 (ret 0x14, which pops them) becomes a native that pops them
     (0x557eeb, 'e810deffff', None, 'modrt::visualRepRemoved', 'call native::visualRepMeter edx reads edx'),
-    # ExtraOptions 5.1.0.1340 [Gameplay] UnlockRegionalCars: PickRandomCarsOfSomeSort (0x4FEAF0) list length 26 -> 28
-    (0x4feb9d, '1a', '1c', 'modrt::euCarsAiList'),
     # ExtraOptions 5.1.0.1340 [LapControllers] Minimum, Maximum: TONumLaps::Act (0x4B3D60) wrap limits
     (0x4b3d82, '01', '00', 'modrt::exoLapLimits', 'value'),
     (0x4b3d86, '0a', '7f', 'modrt::exoLapLimits', 'value'),
@@ -321,6 +378,113 @@ MOD_SWITCHES = [
     (0x50f0d8, '7516', '9090', 'modrt::exoUnlockAll'),
     # Built-in Headlights action (src/ug2/headlights.cpp): the brightness immediate of 0x61594C, which a press rewrites
     (0x615950, '0000803f', '0000803f', 'headlights::on', 'value'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Car capacity] (src/ug2/unlimiter.cpp), always on: LoaderCarInfo's cave at 0x636BF7 runs
+    # at the loop's first call of 0x4022C0 (ret), before its first bound check; the cave at 0x636D6C at the part loop's
+    # first call of 0x4FE110
+    (0x636c17, 'e8a4b6dcff', None, 'unlimiter::on', 'call native::unlimiterCarInfo'),
+    (0x636e3f, 'e8cc72ecff', None, 'unlimiter::on', 'call native::unlimiterParts eax ecx edx'),
+    # CarArraySize: StreamingTrafficCarManager::Init, FEPlayerCarDB::DefaultStockCars, DebugCarCustomizeScreen, 0x6091D0,
+    # 0x6097D0, LoaderCarInfo
+    (0x41ab83, 'e0890100', 'e0890100', 'unlimiter::on', 'value'),
+    (0x5165bc, 'e0890100', 'e0890100', 'unlimiter::on', 'value'),
+    (0x5207b3, 'e0890100', 'e0890100', 'unlimiter::on', 'value'),
+    (0x609348, 'e0890100', 'e0890100', 'unlimiter::on', 'value'),
+    (0x6099b1, 'e0890100', 'e0890100', 'unlimiter::on', 'value'),
+    (0x636c24, 'e0890100', 'e0890100', 'unlimiter::on', 'value'),
+    # CarCount: IceSelectionScreen::Setup, 0x5EFAC0, GetCarTypeInfoFromHash, CarLoader::LoadAllPartsAnims,
+    # RideInfo::FillWithPreset, UICareerCarLot::BuildCarList
+    (0x5596cb, '2e', '2e', 'unlimiter::on', 'value'),
+    (0x5efc5a, '2e', '2e', 'unlimiter::on', 'value'),
+    (0x610150, '2e', '2e', 'unlimiter::on', 'value'),
+    (0x61c671, '2e', '2e', 'unlimiter::on', 'value'),
+    (0x6372b4, '2e', '2e', 'unlimiter::on', 'value'),
+    (0x513d1d, '2e', '2e', 'unlimiter::on', 'value'),
+    # PickRandomCarsOfSomeSort 0x4FEAF0: the car list's length (Extra Options' EU Car Content writes 0x1C into its guest
+    # byte first, as on the PC with both mods) and its two lists, then the SUV list's length and list
+    (0x4feb9d, '1a000000', '1a000000', 'unlimiter::on', 'value'),
+    (0x4feba2, 'a46d7f00', 'a46d7f00', 'unlimiter::on', 'value'),
+    (0x4feba9, 'c06d7f00', 'c06d7f00', 'unlimiter::on', 'value'),
+    (0x4febdb, '03000000', '03000000', 'unlimiter::on', 'value'),
+    (0x4febe0, 'dc6d7f00', 'dc6d7f00', 'unlimiter::on', 'value'),
+    # 0x529D20 (unlocked at boot in quick race): the two lists' starts and ends
+    (0x529d22, '087c7f00', '087c7f00', 'unlimiter::on', 'value'),
+    (0x529d2e, '287c7f00', '287c7f00', 'unlimiter::on', 'value'),
+    (0x529d3b, '287c7f00', '287c7f00', 'unlimiter::on', 'value'),
+    (0x529d48, '487c7f00', '487c7f00', 'unlimiter::on', 'value'),
+    # 0x5F0320: the part count, above 16000 parts
+    (0x5f04a4, '803e0000', '803e0000', 'unlimiter::on', 'value'),
+    # UICareerCarLot::BuildCarList 0x513C50 (its one caller): more than 46 cars would overflow its 46-byte stack array
+    (0x4dfa1c, 'e82f420300', None, 'unlimiter::on', 'call native::unlimiterCarLot eax ecx edx'),
+    # NFSU2 Unlimiter 3.1.1.1337 [CarRenderInfo] (src/ug2/native/unlimiter.cpp), always on: the per-car ini's value, the
+    # game's by default. HasSunroof 0x60C850 (the mod jumps away at 0x60C854; this is its one caller),
+    # ShowTrunkUnderInFE 0x60C8F0 (MakeCALL), RemoveCentreBrakeWithCustomSpoiler 0x60C8A0 (its cave replaces the call
+    # and the same branch follows; eax is dead at both targets)
+    (0x623155, 'e8f696feff', None, 'unlimiter::on', 'call native::unlimiterHasSunroof eax'),
+    (0x62331b, 'e8d095feff', None, 'unlimiter::on', 'call native::unlimiterShowTrunkUnder eax'),
+    (0x623479, 'e87294feff', None, 'unlimiter::on', 'call native::unlimiterShowTrunkUnder eax'),
+    (0x615817, 'e88470ffff', None, 'unlimiter::on', 'call native::unlimiterRemoveCentreBrake eax'),
+    # NFSU2 Unlimiter 3.1.1.1337 [CarRenderInfo] LinkLicensePlateToTrunk: the switch on the car type at 0x6253ED (ja and
+    # the jump table) becomes LinkLicensePlateToTrunkCodeCave; ecx, which the table load writes, is dead at both targets
+    (0x6253ed, '0f870b0600000fb688bc0d6300ff248db40d6300', None, 'unlimiter::on',
+     'cave native::unlimiterLinkLicensePlate to 0x6259fe'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Car capacity] ComputeMiscStats: deviation (performance only): the added cars read past
+    # the 46-entry 0-60 and 0-100 factor tables; the loop's not-done path exits as its 999,999th step would
+    (0x5b0981, '32c0', None, 'unlimiter::miscStatsExit', 'cave native::unlimiterMiscStatsLoop nostack eax edx to 0x5b0994'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Fixes] CabinNeonFix: CarRenderInfo::Render's caves at 0x6227C8 (jle) and 0x622BD9
+    (0x6227c8, '0f8e61050000', None, 'modrt::unlCabinNeon', 'cave native::unlimiterCabinNeonCheck eax ecx to 0x622d2f'),
+    (0x622bd9, '8b8424ec000000', None, 'modrt::unlCabinNeon', 'cave native::unlimiterCabinNeonColour eax ecx edx'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Main] EnableExtraCustomization (src/ug2/native/unlimiter_custom.cpp): body shop
+    # categories (PartSelectionScreen::Setup's call of 0x545B50), widebody warning slots (0x566B7A)
+    (0x54fafb, 'e85060ffff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterBodyShop eax ecx edx'),
+    (0x566b7a, '83ff01740e83ff02740983ff0b0f8583000000', None, 'modrt::unlExtraCustomization', 'cave native::unlimiterWidebodyWarning to 0x566c10'),
+    # Paint: ChoosePaintScreen::Setup's category list, NotificationMessage's CanPaintThisPart, GetPaintBrandHashFromCarSlotId's
+    # case byte 0x50F625 (its table dispatch), StartBrowsingPaints' and StopBrowsingPaints' trunk animation caves,
+    # NotificationMessage's jump table entry 0x563C4C (its dispatch), its paint type checks NOPed, the arrows' case bytes
+    # 0x55CE85/88/89 (their table dispatch); the StartBrowsingPaints and StopBrowsingPaints natives touch no stack slot
+    (0x563c64, 'e8e780fdff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterPaintCategories eax ecx edx'),
+    (0x5635c5, 'e846bdfaff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterCanPaintPart eax ecx edx'),
+    (0x50f5bc, '0fb6801cf65000ff248500f65000', None, 'modrt::unlExtraCustomization',
+     'cave native::unlimiterPaintBrandCase eax to 0x50f5d2 0x50f5da 0x50f5e2 0x50f5ea 0x50f5f2 0x50f5fa'),
+    (0x55ccbe, '83ff44c74628fe85444ec68688010000017534', None, 'modrt::unlExtraCustomization',
+     'cave native::unlimiterStartBrowsingPaints nostack eax ecx edx to 0x55cd05 0x55cd11 0x55ccfc'),
+    (0x55ceb0, '83f8447534', None, 'modrt::unlExtraCustomization', 'cave native::unlimiterStopBrowsingPaints nostack eax ecx edx to 0x55cee9 0x55cef5 0x55cee0'),
+    (0x5635fb, 'ff24853c3c5600', None, 'modrt::unlExtraCustomization',
+     'cave native::unlimiterCantPaintCase ebx to 0x56360c 0x5636cd 0x5636c8 0x56368c 0x563650'),
+    (0x563a6e, '3d07abda0274123d527a4303740b3d337579030f85ae010000', '90' * 25, 'modrt::unlExtraCustomization'),
+    (0x55cd4f, '774f0fb69080ce5500ff249578ce5500', None, 'modrt::unlExtraCustomization', 'cave native::unlimiterPaintArrowsCase nostack edx to 0x55cda0'),
+    # Stock gauges reinstallable (0x564154 NOPs, 0x5641A8 jmp)
+    (0x564154, '742a', '9090', 'modrt::unlExtraCustomization'),
+    (0x5641a8, '74', 'eb', 'modrt::unlExtraCustomization'),
+    # Engine textures in the world (TrackLoader::LoadHandler mov eax, [0x89E7B0] -> mov eax, 0; CarRenderInfo::Render
+    # 1.0), trunk contents
+    # visible (0.7, jmp), door panels with closed doors (mov dl, 1)
+    (0x57f6bf, 'a1b0e78900', 'b800000000', 'modrt::unlExtraCustomization'),
+    (0x620bc9, '00000000', '0000803f', 'modrt::unlExtraCustomization'),
+    (0x620c02, '00000000', '3333333f', 'modrt::unlExtraCustomization'),
+    (0x630c27, '74', 'eb', 'modrt::unlExtraCustomization'),
+    (0x620c32, '0f94c2', 'b20190', 'modrt::unlExtraCustomization'),
+    # MapCarPartToUnlockable's table: MapCarSlotToUnlockable in the guest block (src/ug2/unlimiter.cpp)
+    (0x501f18, '307d8300', '307d8300', 'modrt::unlExtraCustomization', 'value'),
+    # FindPartCameraInfo's two callers, UpdateWheelYRenderOffset's caller, RenderNeon's two callers, ShowEngineAttrCodeCave
+    (0x4a55f7, 'e814ffffff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterPartCameraInfo eax ecx edx'),
+    (0x4a5bf7, 'e814f9ffff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterPartCameraInfo eax ecx edx'),
+    (0x639091, 'e87a6dfeff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterWheelOffsets eax ecx edx'),
+    (0x61acd0, 'e83badffff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterRenderNeon eax ecx edx'),
+    (0x61b26e, 'e89da7ffff', None, 'modrt::unlExtraCustomization', 'call native::unlimiterRenderNeon eax ecx edx'),
+    (0x6304c4, '8b84240c030000', None, 'modrt::unlExtraCustomization', 'cave native::unlimiterShowEngine eax esi'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Fixes] FNGFix: FEPackageReader::Load's call of FEPackage::Startup, then the clones
+    (0x5557d4, 'e8975bfdff', None, 'modrt::unlFngFix', 'call native::unlimiterFngFix eax ecx edx'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Fixes] DisappearingWheelsFix: CarPartCuller::CullParts 0x60C320, every cull zone drawn
+    (0x60c5a9, '00', '01', 'modrt::unlWheelsFix'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Init] Disable Tire Mask Rendering: 0x623080's jne 0x62DF66 -> jmp 0x62DF66; nop
+    (0x62deb9, '0f85a7000000', 'e9a800000090', 'modrt::unlNoTireMask'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Init] Render LOD A brakes in game world: sete cl -> xor cl, cl; nop (ecx is 0 there)
+    (0x62e01d, '0f94c1', '30c990', 'modrt::unlLodABrakes'),
+    # NFSU2 Unlimiter 3.1.1.1337 [Misc] ExpandMemoryPools: ePolySlotPool 0x64000 -> 0xFA000 bytes (0x48CD60)
+    (0x48cd62, '00400600', '00a00f00', 'modrt::unlExpandPools'),
+    (0x48cd6c, '00400600', '00a00f00', 'modrt::unlExpandPools'),
+    (0x48cd91, '00400600', '00a00f00', 'modrt::unlExpandPools'),
+    (0x48cda2, '00400600', '00a00f00', 'modrt::unlExpandPools'),
 ]
 
 # Net x87 pushes of functions the depth analysis cannot follow.

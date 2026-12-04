@@ -3,6 +3,7 @@
 
 #include <winapi/d3d9_internal.h>
 #include <winapi/d3d9_msaa.h>
+#include <winapi/d3d9_primitives.h>
 #include <winapi/d3d9_probe.h>
 #include <winapi/support.h>
 #include <lib/memlog.h>
@@ -44,9 +45,7 @@ enum : DWORD
 
     D3DSAMP_ADDRESSU = 1, D3DSAMP_ADDRESSV = 2, D3DSAMP_MAGFILTER = 5, D3DSAMP_MINFILTER = 6, D3DSAMP_MIPFILTER = 7,
 
-    D3DCLEAR_TARGET = 1, D3DCLEAR_ZBUFFER = 2,
-
-    D3DPT_TRIANGLELIST = 4, D3DPT_TRIANGLESTRIP = 5, D3DPT_TRIANGLEFAN = 6
+    D3DCLEAR_TARGET = 1, D3DCLEAR_ZBUFFER = 2
 };
 
 const D3DMATRIX s_identity = { { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } };
@@ -126,19 +125,14 @@ const render::TextureStorage* storageOf(const Object* object)
 // Inputs of the vertex shader by primitive count.
 uint32_t vertexCount(DWORD type, UINT primitives)
 {
-    switch (type)
-    {
-    case D3DPT_TRIANGLELIST:  return primitives * 3;
-    case D3DPT_TRIANGLESTRIP:
-    case D3DPT_TRIANGLEFAN:   return primitives + 2;
-    default:                  return 0;
-    }
+    return primitiveVertices(type, primitives);
 }
 
 uint8_t primitive(DWORD type)
 {
     return type == D3DPT_TRIANGLESTRIP ? render::PrimitiveStrip
-         : type == D3DPT_TRIANGLEFAN ? render::PrimitiveFan : render::PrimitiveTriangles;
+         : type == D3DPT_TRIANGLEFAN ? render::PrimitiveFan
+         : type == D3DPT_LINELIST || type == D3DPT_LINESTRIP ? render::PrimitiveLines : render::PrimitiveTriangles;
 }
 
 }
@@ -832,12 +826,12 @@ __attribute__((always_inline)) inline HRESULT Device::draw(
     uint32_t count, uint8_t layout, uint32_t texComponents, bool positionT, render::BufferStorage* vertexStorage,
     render::BufferStorage* indexStorage)
 {
-    const uint32_t inputs = vertexCount(type, primitives);
+    uint32_t inputs = vertexCount(type, primitives);
     if (effectSkipped())
         return D3D_OK;
     if (!inputs)
     {
-        if (type < D3DPT_TRIANGLELIST || type > D3DPT_TRIANGLEFAN)
+        if (type < D3DPT_LINELIST || type > D3DPT_TRIANGLEFAN)
             D3D_LOG_ONCE("d3d9: primitive type %u not drawn", type);
         return type >= 1 && type <= 6 ? D3D_OK : D3DERR_INVALIDCALL;
     }
@@ -846,6 +840,21 @@ __attribute__((always_inline)) inline HRESULT Device::draw(
         f = frame(app, cpu);
     if (m_frameFull)
         return D3D_OK;
+    if (__builtin_expect(type == D3DPT_LINESTRIP, 0))
+    {
+        const uint32_t bytes = primitives * 2 * sizeof(uint16_t);
+        void* lines = m_parent ? arenaAllocate(bytes) : render::allocateVertices(*f, bytes);
+        if (!lines)
+        {
+            pf::logError("d3d9: frame %u: vertex arena full, draws dropped", f->index);
+            m_frameFull = true;
+            return D3D_OK;
+        }
+        stripToLines(indices, primitives, static_cast<uint16_t*>(lines));
+        indices = static_cast<const uint16_t*>(lines);
+        indexStorage = nullptr;
+        inputs = primitives * 2;
+    }
     render::Scene* s;
     uint16_t viewport;
     uint8_t tag;
@@ -1486,6 +1495,8 @@ Texture* Device::lendingProxy(Surface* source, Surface* dest, const RECT* source
     return proxy->storage() == other->storage() ? nullptr : proxy;
 }
 
+bool bridge::g_shrinkCopies = false;
+
 // A textured quad drawn into the destination, in a scene of its own after the draws before it.
 HRESULT Device::StretchRect(WinApplication* app, x86::CPU& cpu, Surface* source, const RECT* sourceRect,
                             Surface* dest, const RECT* destRect, DWORD filter)
@@ -1573,8 +1584,10 @@ HRESULT Device::StretchRect(WinApplication* app, x86::CPU& cpu, Surface* source,
     }
     const float l = float(dr.left) - 0.5f, r = float(dr.right) - 0.5f;
     const float t = float(dr.top) - 0.5f, b = float(dr.bottom) - 0.5f;
-    const float u0 = float(sr.left) / float(sw), u1 = float(sr.right) / float(sw);
-    const float v0 = float(sr.top) / float(sh), v1 = float(sr.bottom) / float(sh);
+    const bool shrink = bridge::g_shrinkCopies && dw < sw && dh < sh;
+    const float o = shrink ? 1.0f : 0.0f;
+    const float u0 = (float(sr.left) + o) / float(sw), u1 = (float(sr.right) + o) / float(sw);
+    const float v0 = (float(sr.top) + o) / float(sh), v1 = (float(sr.bottom) + o) / float(sh);
     v[0] = Vertex{ l, t, 0.0f, 1.0f, 0xffffffffu, u0, v0 };
     v[1] = Vertex{ r, t, 0.0f, 1.0f, 0xffffffffu, u1, v0 };
     v[2] = Vertex{ r, b, 0.0f, 1.0f, 0xffffffffu, u1, v1 };
@@ -1594,7 +1607,7 @@ HRESULT Device::StretchRect(WinApplication* app, x86::CPU& cpu, Surface* source,
 
     render::DrawState& st = d.state;
     st.textures[0] = from;
-    st.samplers[0] = render::Sampler{ render::AddressClamp, render::AddressClamp, uint8_t(filter == 2 ? 3 : 0),
+    st.samplers[0] = render::Sampler{ render::AddressClamp, render::AddressClamp, uint8_t(filter == 2 || shrink ? 3 : 0),
                                       render::MipNone };
     st.vertexProgram = render::VpFixedScreen;
     st.fragmentProgram = render::FpFixedTexture;

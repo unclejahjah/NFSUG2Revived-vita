@@ -278,6 +278,39 @@ void holdInputsFrame(const Record& record)
     s_generation = generation;
     s_record = record;
     const std::string list = std::string(",") + pf::Config::getString("hold_binds", "") + ",";
+    // shared_binds (Jah 2026-12-02): buttons with a second action, one of the two set to Press, the other to Hold
+    uint32_t holdActions = 0;
+    for (int e = 0; e < data::EntryCount; ++e)
+    {
+        const data::Entry entry = data::Entry(e);
+        const uint32_t action = data::entryAction(entry);
+        if (!action || action >= 32 || !data::entryHoldable(entry))
+            continue;
+        const bool hold = entry == data::EntryHeadlights ? std::string(pf::Config::getString("headlights_mode", "press")) == "hold" :
+                          list.find(std::string(",") + data::entryKey(entry) + ",") != std::string::npos;
+        if (hold)
+            holdActions |= 1u << action;
+    }
+    const data::Seconds seconds = data::parseSeconds(pf::Config::getString("shared_binds", ""));
+    win32::controls::SharedInput shared[win32::controls::SharedMax];
+    int sharedCount = 0;
+    uint32_t sharedMask = 0;
+    for (int k = 0; k < data::SecondCount && k < win32::controls::SharedMax; ++k)
+    {
+        const data::Control control = data::Control(seconds.control[k]);
+        const uint32_t second = record.map[data::SecondSlots[k]];
+        const int input = seconds.control[k] >= 0 ? data::controlInput(control) : -1;
+        const int index = seconds.control[k] >= 0 ? data::controlMapIndex(control) : -1;
+        if (input < 0 || index < 0 || !second || second >= 32)
+            continue;
+        const uint32_t first = record.map[index];
+        shared[sharedCount++] = { input, k, first < 32 && ((holdActions >> first) & 1) != 0, ((holdActions >> second) & 1) != 0 };
+        sharedMask |= win32::controls::bit(win32::controls::Input(input));
+        pf::logInfo("controls: %s shared: %s (%s) and %s (%s)", data::controlKey(control), data::actionName(first),
+                    first < 32 && ((holdActions >> first) & 1) ? "hold" : "press", data::actionName(second),
+                    ((holdActions >> second) & 1) ? "hold" : "press");
+    }
+    win32::controls::setSharedInputs(shared, sharedCount);
     uint32_t mask = 0;
     for (int e = 0; e < data::EntryCount; ++e)
     {
@@ -293,7 +326,7 @@ void holdInputsFrame(const Record& record)
                 mask |= win32::controls::bit(win32::controls::Input(input));
         }
     }
-    win32::controls::setHoldInputs(mask);
+    win32::controls::setHoldInputs(mask & ~sharedMask);     // (a shared button's Hold is the shared logic's)
 }
 
 void frame()

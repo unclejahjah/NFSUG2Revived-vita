@@ -15,21 +15,32 @@ It is very possible that some of these changes have brought about unexpected bug
 
 ## What this fork adds
 
-This fork builds on [danos-x5/NFSUG2_VITA](https://github.com/danos-x5/NFSUG2_VITA) (v0.8.5) and adds:
+This fork builds on [danos-x5/NFSUG2_VITA](https://github.com/danos-x5/NFSUG2_VITA) (up to v0.9.4, with its
+language setting, headlights, Extra Options rows, stick settings and NFSU2 Unlimiter) and adds:
 
 - **Online play on the NFSU2 Revived server** ([nfsu2.xyz](https://nfsu2.xyz)): the game's Online and LAN menus
   reach the players of the browser version, and `online_server=` in the settings file picks a community server for
   the `direct` mode. See [Online and LAN play](#online-and-lan-play).
 - **Free roam with other players**, NFSU2 Revived's free-roam mod built in: names and flags over players' cars,
-  **quick chat** (hold D-pad Down, then a phrase button), crews, and adding friends nose to nose or by name. See
-  [Free roam with other players](#free-roam-with-other-players).
+  **quick chat** (Triangle, then a phrase button), typed messages to friends, a chat log on the left, crews, and
+  adding friends nose to nose or by name. See [Free roam with other players](#free-roam-with-other-players).
+- **Races with other players from free roam:** drive up to a race spot and open a lobby or join one, with a lobby
+  panel on the left and the game's own rings on the ground at race spots. The Vita can host too, with the PC game's
+  `server.dll` and `server.cfg`. See [Races with other players](#races-with-other-players).
+- **NFSU2 Revived's free-roam extras:** player messages, outruns and drift battles with other players, drift mode
+  with the drift event's own score box, horns other players hear, their car sounds, show-off (hood, trunk and doors)
+  and blocked players. See [Free roam extras](#free-roam-extras).
+- **Stance and Hood off** per car, in Customize's Body Shop (Stance, after Rims), seen by the players near you. See
+  [Stance and Hood off](#stance-and-hood-off).
 - **Vita Settings**, an icon in the game's own menus with the browser version's settings, made of the game's own
-  option screens. See [Vita Settings](#vita-settings).
+  option screens, including **cloud saves** on nfsu2.xyz. See [Vita Settings](#vita-settings).
+- **Controls in the game's own Options > Controls:** Horn, Drift Mode and Quick Chat rows in Customize, bound by
+  pressing the button, and Hold or Press for the game's own actions. See [Controls](#controls).
 - **Crash and freeze reports** in `crashes/`, and the last run's log kept. See [Crash reports](#crash-reports).
-- **Quality of life:** stick dead zone and response, digital steering, right stick chase camera, fast travel from
-  the World Map and skipping the intro movies. See [Quality of life options](#quality-of-life-options).
+- **Quality of life:** digital steering, free look that eases back, fast travel from the World Map and skipping the
+  intro movies. See [Quality of life options](#quality-of-life-options).
 - Faster loading of other players' cars in free roam (car builds spread over frames, the parts database indexed),
-  and timing lines in the free roam log for the frames that are still slow.
+  and a stand-in car for another player's car whose files your game folder does not have (such as the EU cars).
 
 ## Requirements
 
@@ -53,20 +64,35 @@ The port sets the Vita's CPU and GPU clocks itself, so the game runs without an 
    folder (see [Build](#build)).
 2. Copy `NFSU2VITA.vpk` to the Vita and install it with VitaShell.
 3. On your computer, open the game folder (the one with `SPEED2.EXE`) and copy **everything inside it**, every file
-   and folder including `MOVIES`, to `ux0:data/NeedForSpeedUnderground2/` (VitaShell's FTP or USB mode works).
-   `SPEED2.EXE` must end up at `ux0:data/NeedForSpeedUnderground2/SPEED2.EXE`, not in a subfolder.
-   The shorter `ux0:data/NFSU2/` works too; it is used only when `ux0:data/NeedForSpeedUnderground2/` does not exist.
-   The paths below are for the long name.
+   and folder including `MOVIES`, to `ux0:data/NFSU2REVD/` (VitaShell's FTP or USB mode works).
+   `SPEED2.EXE` must end up at `ux0:data/NFSU2REVD/SPEED2.EXE`, not in a subfolder.
+   The folder is named after the app's title ID, so it is not shared with danos' `NFSU2VITA` port. A folder of an
+   older build, `ux0:data/NeedForSpeedUnderground2/` (or the short `ux0:data/NFSU2/`), is still used while
+   `ux0:data/NFSU2REVD/` has no `SPEED2.EXE`; see [Moving from the old folder](#moving-from-the-old-folder).
 4. Start the game from the home screen.
 
-If the game closes right away, `ux0:data/NeedForSpeedUnderground2/NeedForSpeedUnderground2.log` says what is missing.
+Optional: to host races in free roam, also copy `server.dll` and `server.cfg` from the PC game folder (patch 1.2)
+next to `SPEED2.EXE`. For free roam with other players, copy the settings file as described under
+[Free roam with other players](#free-roam-with-other-players).
 
-Your career is saved in `ux0:data/NeedForSpeedUnderground2/save/`. Copy that folder to back it up.
+If the game closes right away, `ux0:data/NFSU2REVD/NeedForSpeedUnderground2.log` says what is missing.
+
+Your career is saved in `ux0:data/NFSU2REVD/save/`. Copy that folder to back it up.
 
 The app's title ID is `NFSU2REVD` (it installs to `ux0:app/NFSU2REVD`). Builds before 0.9.0 used `NFSU2VITA`, so
-they install as a separate app: both share the game folder above, with its saves and settings, so nothing needs
-copying. Delete the old `NFSU2VITA` app in VitaShell once the new one works, and move any per-game plugin entries
-(a `*NFSU2VITA` section in `ur0:tai/config.txt`, a PSVshell profile) over to `NFSU2REVD`.
+they install as a separate app. Delete the old `NFSU2VITA` app in VitaShell once the new one works, and move any
+per-game plugin entries (a `*NFSU2VITA` section in `ur0:tai/config.txt`, a PSVshell profile) over to `NFSU2REVD`.
+
+### Moving from the old folder
+
+Builds before the folder rename kept the game in `ux0:data/NeedForSpeedUnderground2/`, the same folder as danos'
+`NFSU2VITA` port. The game still starts from it while `ux0:data/NFSU2REVD/SPEED2.EXE` is missing, and its log then says so.
+To move over, in VitaShell:
+
+- **Only this port installed:** rename `ux0:data/NeedForSpeedUnderground2` to `NFSU2REVD` (Triangle, Rename).
+  Saves, settings, mods and the free roam `.ini` all move with it, and nothing is copied.
+- **Keeping danos' port too:** copy the folder and rename the copy to `NFSU2REVD` (it needs as much free space
+  again, about 2.7 GB). From then on each app has its own saves and settings.
 
 ### Icon and LiveArea images
 
@@ -91,10 +117,10 @@ Save files from the PC game work. On the PC each profile is a folder named after
 `%LocalAppData%\NFS Underground 2\`. Copy that folder, with the file inside it, to
 
 ```
-ux0:data/NeedForSpeedUnderground2/save/NFS Underground 2/<profile name>/
+ux0:data/NFSU2REVD/save/NFS Underground 2/<profile name>/
 ```
 
-so a profile called `Player` ends up as `ux0:data/NeedForSpeedUnderground2/save/NFS Underground 2/Player/Player`. 
+so a profile called `Player` ends up as `ux0:data/NFSU2REVD/save/NFS Underground 2/Player/Player`. 
 
 ### Movies
 
@@ -127,6 +153,11 @@ Extra buttons in this fork (free roam online, and Vita Settings). Horn, Drift Mo
 | Red HORN button on screen, or the Horn button set in Customize (off by default) | Online free roam: horn (`horn_button`) |
 | Hold D-pad Right (Customize: Drift Mode) | Online free roam: drift mode on or off (`drift_button`) |
 | D-pad Left, then No to the GPS question | Fast travel to the place picked on the World Map (`fast_travel`) |
+| Select + L, with the car standing | Online free roam: show-off, opens the hood, then the trunk, the doors, all, and closes them |
+| D-pad Up at a race spot | Online free roam: open a lobby (at a career race the game's card asks Solo or Multiplayer) |
+| Hold D-pad Left at a race spot | Online free roam: join the lobby open there |
+| D-pad Up / hold D-pad Down, hosting | Online free roam: start the race / Friends only on or off |
+| Hold Start + Select for 2 seconds | Online race trip: call it off if the menus stop answering |
 
 A short press of a D-pad direction still does what the Control Type gives it (Change Camera, World Map, Read SMS);
 only holding it does the horn or drift (a tap reaches the game even when a slow frame comes between).
@@ -137,14 +168,18 @@ only holding it does the horn or drift (a tap reaches the game even when a slow 
 
 **Vita Settings**, the main menu icon where Online was (Online is not offered), opens the game's own Options screens
 with the settings of the browser version's Settings page that the Vita has, in the same groups: Multiplayer, Free
-Roam, Social (friends, crews and quick chat), System (Sound, Display and Performance, each under its own
-heading), Controller, Game, Saves and Mods (NFSU2 Revived, free roam and EU Car Content, each switched on or off). It is also the last icon in the game's Options, and Select + Up opens it
+Roam, Free Roam extras, Social (friends, crews and quick chat), System (Sound and Display, each under its own
+heading), Performance, Game, Saves and Mods (NFSU2 Revived, free roam and EU Car Content, each switched on or off). It is also the last icon in the game's Options, and Select + Up opens it
 from any front-end menu (not in a race). Pick a group, then change a setting with left and right as in the game's options; Cross on a text
 setting, such as a name or the passphrase, opens the Vita keyboard. Each change is saved at once to the same files as
 a hand edit and as the start-up screen's: `NeedForSpeedUnderground2.cfg` and free roam's `scripts/NFSU2FreeRoam.ini`.
 `log_info` and the garage stick settings apply at once; the others apply when the game starts again, and the game says
 so the first time one changes. The last icon, **Save and Restart**, restarts the game. The passphrase is never shown or
 logged once typed. `options_menu=off` leaves the icon out.
+
+**Saves** syncs your career with nfsu2.xyz's cloud saves, as the browser version does, under the passphrase set in
+Multiplayer: Sync takes whichever side is newer (and asks when both changed), Upload and Download replace the other side. Before a download
+replaces them, the saves on the Vita are kept in `save_backups` (the last five).
 
 ### Start-up screen
 
@@ -171,7 +206,10 @@ changed; with an existing file only the changed keys are changed in place (Vanil
 line left as it was. Numbers step with Left and Right within the mod's range, Square sets a row back to vanilla, and
 holding Select does that for the whole tab.
 
-The settings files are under the game folder, `ux0:data/NeedForSpeedUnderground2/`, and can be edited by hand.
+A switch shows On only when the game will run it: the settings file has it on and the files it needs are there. With
+files missing it shows Off, whatever the settings file says, and the file is left as it is.
+
+The settings files are under the game folder, `ux0:data/NFSU2REVD/`, and can be edited by hand.
 
 The same settings are also in the game, in the pages they belong with (each takes effect at the next start):
 Vita Settings > Game (starting cash, unlock all things, any track in any mode, minimum and maximum laps, percent on
@@ -181,9 +219,36 @@ Content), and Options > Controls (hidden camera modes). Vanilla removes the key 
 
 | Entry | Settings file | Needs |
 |-------|---------------|-------|
-| ExtraOptions 5.1.0.1340 by ExOpts Team: EU Car Content | `scripts/NFSU2ExtraOptionsSettings.ini`, `UnlockRegionalCars = 1` in `[Gameplay]` | `CARS/CORSA` and `CARS/PEUGOT106`, each with `GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN` and `PARTS_ANIMATIONS.bin`, copied from a European PC copy of the game; switching it on offers to download them from MediaFire, via nfsmods.xyz (119 MB free space) |
+| ExtraOptions 5.1.0.1340 by ExOpts Team: EU Car Content | `scripts/NFSU2ExtraOptionsSettings.ini`, `UnlockRegionalCars = 1` in `[Gameplay]` | `CARS/CORSA` and `CARS/PEUGOT106`, each with `GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN` and `PARTS_ANIMATIONS.bin`, copied from a European PC copy of the game; switching it on offers to download them from MediaFire, via nfsmods.xyz (119 MB free space), or unpacks your own `Regional US and EU Cars.zip` (below) |
 | ExtraOptions 5.1.0.1340 by ExOpts Team: the options below | the same file, `[LapControllers]` `Minimum`, `Maximum`; `[Drift]` `MaximumMultiplier`, `PlusSign`, `ShowWithoutMultiplying`, `HideNiftyDriftMessages`; `[Menu]` `ShowOutrun`, `ShowSubs`, `ShowSpecialVinyls`, `AnyTrackInAnyRaceMode`, `FreeRunTrackSelect`, `OutrunTrackSelect`; `[Gameplay]` `EnableHiddenCameraModes`, `RemoveRaceBarriers`, `RemoveLockedAreaBarriers`, `ShowPercentOn1LapRaces`, `StartingCash`, `UnlockAllThings`, `NeonBrightness` | nothing more |
 | NFSU/NFSU2 Visual Reputation Remover 1.1 by thelink2012: Visual Rating Removal | `scripts/NFSU2VitaNoVisualRep.ini`, `RemoveVisualRep = 1` in `[NFSU2]`; the mod has no settings file, so the port's own | nothing more |
+
+To install without the launcher's download, put the zip in `mods/downloads/` in the game folder
+(`ux0:data/NFSU2REVD/mods/downloads/`) and switch the mod on. Make the
+folder yourself; the launcher only reads it and never changes or deletes anything there. The zip must be the MediaFire
+one (nfsmods.xyz's own zips hold only a link), under its exact name, upper or lower case:
+
+- EU Car Content: `Regional US and EU Cars.zip` or `Regional_US_and_EU_Cars.zip` (73 MB; the pack has no version).
+- Development builds, Bayview's Best Car Pack 2.0.1 by moses: `Bayview's_Best_Car_Pack_v2.0.1.zip` (72 MB).
+
+NFSU2 Unlimiter 3.1.1.1337 by nlgxzef has nothing on the Mods tab: its switches come only from a mod package's
+settings file or one placed by hand as `scripts/NFSU2UnlimiterSettings.ini`. The game reads that file as the PC does,
+and a key missing from it leaves the game as it is:
+
+- `EnableExtraCustomization` in `[Main]` needs `scripts/UnlimiterData/_General.ini` and the cars' `<car>.ini`
+  (`[BodyShop]`, `[Specialties]`), `_RimBrands.ini` for the rim brands, and car parts named as `_General.ini`
+  describes. With it on, Extra Options' `NeonBrightness` has no effect (Unlimiter draws all neon at the game's
+  brightness).
+- `DisappearingWheelsFix` in `[Fixes]` draws every part cull zone of every car, so open-wheel add-on cars keep their
+  wheels (more draws).
+- `CabinNeonFix` in `[Fixes]` draws cabin neon parts from the mod's neon menu (Extra Customization with `CabinNeon` in
+  `[Specialties]`, default 1); a missing cabin neon part counts as none, where the PC mod reads a null pointer.
+- `FNGFix` in `[Fixes]` needs `scripts/UnlimiterData/_FNGFixes.ini` naming the menus and objects to clone.
+- `ExpandMemoryPools` in `[Misc]` is not available on the Vita and is ignored. Its doubled pools need about 123 MB more
+  than the game's 196 MB memory area.
+
+underground2.net has the first four at 1 in its own file; Bayview's Best's install has `DisappearingWheelsFix` at 0 and
+the other three at 1.
 
 ### Settings file
 
@@ -191,10 +256,15 @@ With nothing changed the game runs locked to 30 frames a second, in widescreen, 
 
 Two fixes from NFSU2 Extra Options are always on and have no setting: cracked glass and other car damage show
 outside the crash camera too (DamageFix), and the Megalow performance shop shows its own scenery (MegalowPartsFix).
+NFSU2 Unlimiter 3.1.1.1337's car capacity fixes are always on; they change nothing until added cars exist. So are
+its four per-car render settings, `LinkLicensePlateToTrunk`, `ShowTrunkUnderInFE`, `RemoveCentreBrakeWithCustomSpoiler`
+and `HasSunroof` in `[CarRenderInfo]` of `scripts/UnlimiterData/<car>.ini`: a car without the file or the key keeps the game's own value.
+While `scripts/NFSU2UnlimiterSettings.ini` is in the game folder, whatever it says, cars also get Unlimiter's two render
+changes, as on the PC: no tire mask, and LOD A brakes in the game world.
 Headlights can be bound in Options > Controls > Customize: each press switches the lights off, to low beam and to high
 beam. It is on D-pad down in Control Types 2 to 4; Type 1 has none by default.
 
-The first time the game starts it writes a settings file, `ux0:data/NeedForSpeedUnderground2/NeedForSpeedUnderground2.cfg`.
+The first time the game starts it writes a settings file, `ux0:data/NFSU2REVD/NeedForSpeedUnderground2.cfg`.
 Every setting in it is listed at its default behind a `#`. To change one, remove the `#` at the start of its line,
 edit the value and start the game again, for example:
 
@@ -235,13 +305,14 @@ Delete the file to get a fresh copy on the next start.
 | `quick_chat_button` | `triangle` (default), any button name as for `horn_button`, `select` | The button held for free roam's quick chat |
 | `horn_button_mode`, `drift_button_mode` | `hold` (default), `press` | Hold: the button works once held a quarter of a second and a tap is still its own; press: it is only the horn or drift switch |
 | `headlights_mode` | `press` (default), `hold` | Headlights switch at each press, or only once the button is held a quarter of a second |
+| `horn_touch_button` | `on` (default), `off` | The round red horn button on the right edge of the screen, above the N2O meter, in free roam |
+| `crash_report` | `on` (default), `off` | Write a crash report when the game crashes (see [Crash reports](#crash-reports)) |
+| `stall_seconds` | `8` (default), seconds | How long without a frame before a freeze report is written |
 
 Horn, Drift Mode and Quick Chat are also rows at the end of Options > Controls > Customize: Cross then a button binds
 them, Left and Right switch Hold and Press (Quick Chat: Toggle and Hold), Square sets Horn or Drift Mode off.
 The game's own rows get the same switch (all but steering, Accelerate and Brake): Hold makes the action happen only
 once its button is held a quarter of a second, so a tap does nothing (`hold_binds`, `quick_chat_mode`).
-| `crash_report` | `on` (default), `off` | Write a crash report when the game crashes (see [Crash reports](#crash-reports)) |
-| `stall_seconds` | `8` (default), seconds | How long without a frame before a freeze report is written |
 
 Settings that start with `dev_` are experiments that may change or go away. Their tuning keys were renamed too
 (`dev_world_lod_min_tris`, `dev_world_lod_max_percent`, `dev_world_lod_min_width`, `dev_world_lod_signs`,
@@ -304,7 +375,7 @@ keyboard) to the one you use in the browser. Without it a claimed name gets an e
 **Free roam with other players** (NFSU2 Revived's free-roam mod) installs the way the PC mod does. On PC it is
 `NFSU2FreeRoam.asi` and `NFSU2FreeRoam.ini` in the game's `scripts` folder; on the Vita the code is built in, so only
 the settings file goes there: copy [`extras/scripts/NFSU2FreeRoam.ini`](extras/scripts/NFSU2FreeRoam.ini) to
-`ux0:data/NeedForSpeedUnderground2/scripts/NFSU2FreeRoam.ini`. It has the PC plugin's settings (`Enable`, `Name`,
+`ux0:data/NFSU2REVD/scripts/NFSU2FreeRoam.ini`. It has the PC plugin's settings (`Enable`, `Name`,
 `Room`, `Crew`, `CrewColours`, `Collide`, ...) and writes `scripts/NFSU2FreeRoam.log`. The game side is the PC
 plugin's (runtime/roam_game.c built as for Windows), run from the same place in the game's main loop; the cars of the
 players near you come from the Revived server's free-roam hub, so this needs `network=revived`. Without the file, or
@@ -337,15 +408,61 @@ Select with the menu open types a message on the Vita keyboard. nfsu2.xyz delive
 (claimed names, as in the browser version): it answers the friend whose message came last (within 2 minutes), else
 the menu asks which friend first. Friends' messages show in the chat log on the left, gold, with their name.
 
+### Races with other players
+
+As on nfsu2.xyz, races start from free roam (`Races = 1` in the ini). A lobby another player opens at a race spot
+shows over it and on the World Map. At a race spot the lobby panel on the left lists the players and the buttons:
+
+- **D-pad Up** opens a lobby of your own. At a career race the game's own card asks Solo or Multiplayer.
+- **Hold D-pad Left** joins the lobby open there. The panel says why when you can't join (full, or the host lets in
+  only lower stages).
+- **Hosting:** D-pad Up starts the race once a second player is in; holding D-pad Down switches Friends only on or off.
+  Drive away to call it off.
+
+Everyone then goes through the game's LAN menus to the race and back to free roam by themselves. If the menus ever
+stop answering, hold Start + Select for 2 seconds to call the trip off.
+
+Hosting runs the PC game's own LAN server: `server.dll` and `server.cfg` from patch 1.2 must be next to `SPEED2.EXE`.
+Without them, or when guest memory has no room for the server, the Vita only joins, and the panel says why.
+
+**Race rings:** where a race's career marker is gone (won, or not open in your career yet), the game's own ring for
+that race type is drawn on the ground, and another ring (`RingLobby`) while a lobby is open there. `RaceRings = 0`
+or Vita Settings > Free Roam turns them off.
+
+### Free roam extras
+
+NFSU2 Revived's other free-roam features. Player messages, outruns and show-off are always on, as on nfsu2.xyz;
+the others have a row in Vita Settings > Free Roam extras and a key in the ini:
+
+- **Player messages:** a line at the top of the screen when a player joins, leaves, goes into a race or
+  opens one nearby. Never while you race.
+- **Outruns with players:** stay close to another player and the outrun icon comes up; Engage challenges
+  them to the game's own outrun, or to a drift battle when your drift mode is on.
+- **Drift mode** (hold D-pad Right, `drift_button`): free roam scores your drifts. The score uses the drift event's
+  own font, colours and place under the rear view mirror, with Best, multiplier and Total in a box under the Bank; in
+  a drift battle a second box shows the time and both players' points.
+- **Horn** (`Horn`): the red button on screen or a bound button; the players near you hear it, in one of nine sounds.
+- **Other players' car sounds** (`CarSounds`): their engines, nitrous and hydraulics, with the game's own sounds.
+- **Show-off:** Select + L with the car standing opens the hood, the trunk, the doors; players near you
+  see it.
+- **Blocked players** (`Blocked`): names you and they never see each other in free roam.
+
+### Stance and Hood off
+
+Customize's Body Shop has a **Stance** entry after Rims (`Stance = 1` in the ini, or Vita Settings > Mods): front and
+rear camber, front and rear offset and tire width, for each car of its own, as Archie's Stance Mod does on nfsu2.xyz.
+The car in the main menu is drawn with its stance too. The same page has **Hood**: Removed takes the car's hood off
+and shows its engine, in races, free roam and the menus; your hood part stays yours. Both are kept per car in the
+profile's `MODPARTS.DAT`, as the browser version keeps them, and players near you in free roam see them.
+
 ### Status and limits
 
-Free roam on nfsu2.xyz, names, flags and quick chat have been played on a real Vita. Other players' cars still cost
-a short dip when they load in. Not there yet:
+Free roam on nfsu2.xyz, names, flags, quick chat and races from free roam have been played on a real Vita. Other
+players' cars still cost a short dip when they load in. Still rough:
 
-- **No hosting.** The Vita can join the races and lobbies of others but cannot host a LAN race: hosting needs the
-  game's `server.dll`, which the port does not load yet.
-- Races you drive up to and join from free roam, as in the browser version, are planned but not built.
-- LAN races joined from the Vita have not been tested on hardware yet.
+- Hosting needs `server.dll`, `server.cfg` and a block of free memory set aside early; after a long session it can
+  be unavailable until the game restarts.
+- Stance, Hood off and the free-roam extras are new and only lightly tested on hardware.
 
 With `log_info=on` the link logs its steps with a `revived:` prefix (`ws2_32:` in `direct` mode), which helps when reporting
 a problem. In `direct` mode, the race link uses UDP port 3658, which the Vita also uses for ad hoc play; if binding it
@@ -357,7 +474,7 @@ fails, the log says so.
 
 The European Vauxhall/Opel Corsa and Peugeot 106 can be listed in the US game (car lot, customisation and
 opponents), as Extra Options' Unlock Regional Cars does on the PC. It works the same way: put the mod's settings file,
-`scripts/NFSU2ExtraOptionsSettings.ini`, in the game folder (`ux0:data/NeedForSpeedUnderground2/`) with
+`scripts/NFSU2ExtraOptionsSettings.ini`, in the game folder (`ux0:data/NFSU2REVD/`) with
 `UnlockRegionalCars = 1` in its `[Gameplay]` section, and copy the `CARS/CORSA` and `CARS/PEUGOT106` folders (each with
 `GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN` and `PARTS_ANIMATIONS.bin`, the files every racing car has) from a
 European PC copy of the game. As on the PC, a settings file without the key or its section counts as on. Without the
@@ -408,8 +525,8 @@ build you hand out: the addresses only make sense with the matching one.
 - At lower settings the framerate is very stable and can even hit 60fps during gameplay if the framerate is set to unlocked mode.
 - On-screen button prompts show PC key names, such as "Enter", not Vita buttons.
 - World objects sometimes show the wrong texture for a while. A fix is in testing.
-- Online play is new: the Vita cannot host a race yet (it needs `server.dll`), and other players' cars loading in
-  free roam still cause short dips; see [Status and limits](#status-and-limits).
+- Online play is new: hosting races needs the PC game's `server.dll` and `server.cfg`, and other players' cars
+  loading in free roam still cause short dips; see [Status and limits](#status-and-limits).
 - Sound bug where sometimes the music continues playing after entering the pause menu or changing scenes.
 
 ### NFSU2 Extra Options
@@ -475,6 +592,8 @@ ninja -C build-vita                                    # -> build-vita/NFSU2VITA
 | `src/lib/` | runtime: guest memory, threads, Win32, C runtime, Direct3D 9 and D3DX |
 | `src/platform/` | Vita backend: GXM renderer, audio, input, sync, logging |
 | `src/ug2/` | entry point, native replacements of game functions |
+| `src/mods/` | the PC mods, a folder each: settings, downloads, installers |
+| `src/launcher/` | the launcher (`eboot.bin`): starts the game, the settings manager, mod downloads |
 | `shaders/` | Cg shaders and compiled binaries |
 | `tools/` | recompiler and build scripts |
 

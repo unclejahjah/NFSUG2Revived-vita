@@ -9,6 +9,17 @@ Kinds (GAME.MOD_SWITCHES entries: address, original bytes, the mod's bytes, flag
 - call (option 'call NAME [REG...] [reads REG...]', no mod bytes): a direct call becomes a call of the C++ function
   NAME, which writes the registers before 'reads' and otherwise keeps the callee's convention. The registers after
   'reads' are passed in cpu for the call (their cpu copies are put back after it).
+- cave (option 'cave NAME [REG...] [to ADDR...]', no mod bytes): the original instructions in the bytes are replaced
+  by a call of the C++ function NAME, for a code cave anywhere in a function. NAME gets every register, the flags
+  those instructions read and the x87 stack in cpu, cpu.ip set to the address after them; it may write the listed
+  registers (any but esp) and sets cpu.ip to where the code goes on: that address or one of the 'to'
+  addresses, each a label of the same function. Refused: calls, x87 or skipped instructions or labels inside the
+  bytes, promoted stack slots in the function, flags live at a continuation, registers the bytes write that are
+  neither listed nor dead at every continuation, and an x87 depth at a continuation other than at the bytes.
+  'nostack' allows a function with promoted stack slots when the native neither reads nor writes the function's frame
+  (it may call guest functions below esp); the replaced instructions must not access a promoted slot.
+- value on a displacement: allowed for lea, and for a memory operand with no esp or ebp base or index (no promoted
+  stack slot can move).
 """
 
 import re
@@ -31,6 +42,9 @@ class Switch:
         self.call = call            # C++ function of a call switch
         self.reads = reads          # registers it reads in cpu
         self.sentinel_mods = {}     # value switch: sentinel -> the instruction decoded with it
+        self.writes = ()            # cave: registers the native writes
+        self.targets = ()           # cave: (address, 'static' | 'dynamic' | 'next') it may continue at
+        self.flags_read = ()        # cave: flags the replaced instructions read
 
 
 class ModCtx(C.Ctx):
@@ -119,6 +133,11 @@ def add(image, cs, holders, entry, switches):
         unit = list(range(min(unit), max(unit) + 1))
         if option.startswith('call'):
             switch = call_switch(fn, unit, address, option, flag)
+        elif option.startswith('cave'):
+            if fn.instructions[unit[0]].address != address or \
+                    fn.instructions[unit[-1]].address + fn.instructions[unit[-1]].size != end:
+                fail(address, 'a cave replaces whole instructions')
+            switch = cave_switch(fn, unit, address, option, flag)
         else:
             switch = byte_switch(image, cs, fn, unit, address, bytes.fromhex(patched), flag, option)
         switches[(fn.entry_address, fn.instructions[unit[0]].address)] = switch
@@ -152,6 +171,114 @@ def call_switch(fn, unit, address, option, flag):
     if after & C.CPU_FLAG_MASK:
         fail(address, 'flags are read after the call')
     return Switch('call', flag, i, 1, [], call=name, reads=reads)
+
+
+CAVE_WRITES = ('eax', 'ecx', 'edx', 'ebx', 'esi', 'edi', 'ebp')
+
+
+def cave_switch(fn, unit, address, option, flag):
+    words = option.split()
+    name, rest = words[1], [w for w in words[2:] if w != 'nostack']
+    stackless = 'nostack' in words[2:]
+    writes = rest[:rest.index('to')] if 'to' in rest else rest
+    targets = [int(t, 16) for t in rest[rest.index('to') + 1:]] if 'to' in rest else []
+    if any(r not in CAVE_WRITES for r in writes):
+        fail(address, 'a cave writes only %s, not %r' % (' '.join(CAVE_WRITES), option))
+    frame = getattr(fn, 'frame', None)
+    if frame is not None and frame.slots:
+        if not stackless:
+            fail(address, 'the function keeps stack slots in locals, which the native cannot see')
+        if any(j in unit for j, _ in frame.sites):
+            fail(address, 'nostack: the replaced instructions access a stack slot kept in a local')
+    flags_read = 0
+    defined = 0
+    for j in unit:
+        ins = fn.instructions[j]
+        if fn.branch[j][0] in ('skip', 'call', 'dyncall') or ins.address in fn.thread_segments:
+            fail(address, '%s %s: no calls or skipped instructions in a cave' % (ins.mnemonic, ins.op_str))
+        if j != unit[0] and fn.is_label(j):
+            fail(address, '0x%x inside the cave is a jump target' % ins.address)
+        if ins.mnemonic.startswith('f') or fn.effects[j].boundary or fn.exits[j]:
+            fail(address, '%s %s: no x87, boundaries or exits in a cave' % (ins.mnemonic, ins.op_str))
+        e = fn.effects[j]
+        flags_read |= e.flag_use & ~defined
+        defined |= e.flag_def
+    if flags_read & ~C.CPU_FLAG_MASK:
+        fail(address, 'the replaced instructions read x87 condition codes')
+    span_defs = 0
+    for j in unit:
+        span_defs |= fn.effects[j].reg_def | fn.effects[j].reg_partial
+    last = fn.instructions[unit[-1]]
+    after = last.address + last.size
+    if after not in fn.index_of:
+        fail(address, 'no instruction of the function follows the cave')
+    kinds = [(after, 'next')]
+    for t in targets:
+        if t == after:
+            continue
+        if t in fn.static_targets:
+            kinds.append((t, 'static'))
+        elif t in fn.dynamic_targets:
+            kinds.append((t, 'dynamic'))
+        else:
+            fail(address, '0x%x is no label of the function' % t)
+    written = sum(C.REG_BIT[r] for r in writes)
+    depth = fn.fpu_depth(unit[0])
+    for t, _ in kinds:
+        c = fn.index_of[t]
+        live = fn.live_in[c]
+        if live & (C.CPU_FLAG_MASK | C.FLAG_BIT['fc']):
+            fail(address, 'flags are live at 0x%x' % t)
+        stale = span_defs & ~written & (live >> REG_SHIFT) & C.ALL_REGS
+        if stale:
+            fail(address, '%s, which the replaced code writes, is read at 0x%x and the native does not write it'
+                 % (' '.join(r for r in C.REGS if stale & C.REG_BIT[r]), t))
+        if fn.fpu_depth(c) != depth:
+            fail(address, 'the x87 depth at 0x%x differs from the cave\'s' % t)
+    switch = Switch('cave', flag, unit[0], len(unit), [], call=name)
+    switch.writes = tuple(writes)
+    switch.targets = tuple(kinds)
+    switch.flags_read = tuple(f for f in C.CPU_FLAGS if flags_read & C.FLAG_BIT[f])
+    return switch
+
+
+def cave_lines(fn, ctx, switch):
+    """The cave: everything to cpu, the native, back to the locals, then on to where it says."""
+    i = switch.start
+    regs = fn.local_registers
+    lines = ['// cave: %s' % switch.call]
+    lines += ['const x86::reg32 cv_%s = cpu.%s;' % (r, r) for r in C.REGS]
+    if regs:
+        lines += ['cpu.%s = %s;' % (r, r) for r in C.REGS]
+    lines.append('const x86::CPU::Flags cv_flags = cpu.flags;')
+    lines += ['cpu.flags.%s = %s;' % (f, fn.flag_source(i, f)) for f in switch.flags_read]
+    depth = fn.fpu_depth(i)
+    if depth is not None:
+        lines.append('const x86::reg32 cv_count = cpu.fpu.count;')
+        for j in range(1, depth + 1):
+            lines.append('cpu.fpu.regs[(fpu_count + %d) & 7] = fp%d;' % (j, j))
+        lines.append('cpu.fpu.count = fpu_count %s %d;' % ('+' if depth >= 0 else '-', abs(depth)))
+    next_address = switch.targets[0][0]
+    lines.append('cpu.ip = 0x%xu;' % next_address)
+    lines.append('%s(app, cpu);' % switch.call)
+    lines.append('if (cpu.terminate) return;')
+    if depth is not None:
+        for j in range(1, depth + 1):
+            lines.append('fp%d = cpu.fpu.regs[(fpu_count + %d) & 7];' % (j, j))
+        lines.append('cpu.fpu.count = cv_count;')
+    for r in C.REGS:
+        if r in switch.writes:
+            if regs:
+                lines.append('%s = cpu.%s;' % (r, r))
+        else:
+            lines.append('cpu.%s = cv_%s;' % (r, r))
+    lines.append('cpu.flags = cv_flags;')
+    for t, kind in switch.targets[1:]:
+        jump = 'goto L_0x%08x;' % t if kind == 'static' else 'goto dynamic_jump;'
+        lines += ['if (cpu.ip == 0x%xu)' % t, '{', '    ' + jump, '}']
+    lines += ['if (cpu.ip != 0x%xu)' % next_address, '{',
+              '    x86::guestTrap(cpu.ip, "mod cave continues outside its targets");', '}']
+    return lines
 
 
 def byte_switch(image, cs, fn, unit, address, patched, flag, option):
@@ -212,8 +339,8 @@ def value_switch(image, cs, fn, i, address, size, mod, flag):
     if field is None:
         fail(address, 'the patched bytes are not one immediate or displacement')
     offset, width, kind = field
-    if kind == 'disp' and mod.mnemonic != 'lea':
-        fail(address, 'a variable displacement of a memory access would move stack slots')
+    if kind == 'disp' and mod.mnemonic != 'lea' and not plain_memory(mod):
+        fail(address, 'a variable displacement of an esp or ebp memory access would move stack slots')
     raw = bytearray(image.read(ins.address, ins.size))
     probe = bytearray(raw)
     probe[offset:offset + width] = (0x80 << (8 * (width - 1))).to_bytes(width, 'little')
@@ -229,6 +356,13 @@ def value_switch(image, cs, fn, i, address, size, mod, flag):
         operand_switch(fn, i, address, candidate)
         switch.sentinel_mods[sentinel] = candidate
     return switch
+
+
+def plain_memory(ins):
+    """Every memory operand has no esp or ebp base or index."""
+    stack = (X.X86_REG_ESP, X.X86_REG_EBP)
+    mems = [op.mem for op in ins.operands if op.type == X.X86_OP_MEM]
+    return bool(mems) and all(m.base not in stack and m.index not in stack for m in mems)
 
 
 def sentinels(width):

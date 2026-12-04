@@ -31,8 +31,8 @@ endif()
 
 set(VITA_APP_NAME "NFS Underground 2")
 set(VITA_TITLEID  "NFSU2REVD")
-set(NFSU_VERSION  "0.9.3")
-set(VITA_VERSION  "00.93")
+set(NFSU_VERSION  "0.9.4")
+set(VITA_VERSION  "00.94")
 
 option(NFSU_LOG_DEBUG        "Verbose runtime logging" OFF)
 option(NFSU_ASSERT_SOFT      "Log failed assertions instead of trapping" OFF)
@@ -260,11 +260,11 @@ vita_create_self(NFSU2VITA.self NFSU2VITA.elf UNSAFE)
 # NFSU_LAUNCHER the VPK ships it as eboot.bin and the game as game.bin; NFSU2VITA.self alone is still the whole game.
 option(NFSU_LAUNCHER "VPK: the launcher as eboot.bin, the game as game.bin" ON)
 add_executable(NFSU2LAUNCH.elf
-  src/launcher/main.cpp src/launcher/cfgui.cpp src/launcher/cfgui_draw.cpp src/launcher/cfgui_assets.cpp
-  src/launcher/cfgui_sysfont.cpp src/launcher/mods_edit.cpp src/launcher/save.cpp src/launcher/log.cpp
-  src/launcher/mods_registry.cpp src/ug2/mods_require.cpp src/ug2/mods_hook.cpp src/ug2/notice_text.cpp
-  src/ug2/language.cpp src/platform/regfile.cpp
-  src/platform/settings.cpp src/platform/cfgfile.cpp src/platform/textfile.cpp)
+  src/launcher/main.cpp src/launcher/cfgui.cpp src/launcher/cfgui_draw.cpp
+  src/launcher/cfgui_assets.cpp src/launcher/cfgui_sysfont.cpp src/launcher/mods_edit.cpp src/launcher/save.cpp
+  src/launcher/log.cpp ${NFSU_MOD_SOURCES} src/ug2/mods_hook.cpp
+  src/ug2/notice_text.cpp src/ug2/language.cpp src/platform/regfile.cpp src/ug2/overlay.cpp src/ug2/overlay_folder.cpp
+  src/platform/settings.cpp src/platform/cfgfile.cpp src/platform/textfile.cpp src/platform/sha256.cpp)
 # Start-up screen shots on request (shot_c.req) with the game's screenshot writer, development builds only.
 if(DEV_TOOLS)
   target_sources(NFSU2LAUNCH.elf PRIVATE src/launcher/shots.cpp src/dev/screenshot.cpp)
@@ -301,7 +301,8 @@ set(NFSU_PACKAGES_LIB "${NFSU_VITA_PACKAGES}/arm-vita-eabi/lib")
 if(NFSU_VITA_PACKAGES AND EXISTS "${NFSU_PACKAGES_LIB}/libcurl.a" AND EXISTS "${NFSU_PACKAGES_LIB}/liblzma.a"
    AND EXISTS "${NFSU_LIBARCHIVE_DIR}/lib/libarchive.a")
   target_sources(NFSU2LAUNCH.elf PRIVATE src/launcher/mods_download.cpp src/launcher/net_curl.cpp
-                 src/launcher/unpack.cpp src/launcher/file_lock.cpp src/platform/sha256.cpp)
+                 src/launcher/unpack.cpp src/launcher/player_zip.cpp src/launcher/file_lock.cpp
+                 ${NFSU_MOD_INSTALL_SOURCES})
   target_compile_definitions(NFSU2LAUNCH.elf PRIVATE NFSU_MOD_DOWNLOAD)
   target_include_directories(NFSU2LAUNCH.elf PRIVATE "${NFSU_LIBARCHIVE_DIR}/include"
                              "${NFSU_VITA_PACKAGES}/arm-vita-eabi/include")

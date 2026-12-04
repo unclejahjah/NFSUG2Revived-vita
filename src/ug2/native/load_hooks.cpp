@@ -12,6 +12,12 @@
 #include <platform/perf.h>
 #include <recomp.h>
 
+extern "C"
+{
+extern uint8_t* nfsu2_guest_base;
+void corolla_badging(uint32_t ti);   // src/lib/winapi/revived/roam/corolla_vita.c: the Corolla's stickers off
+}
+
 namespace ug2 {
 
 void sub_574670_guest(win32::WinApplication* app, x86::CPU& cpu);
@@ -34,6 +40,9 @@ void sub_574670(win32::WinApplication* app, x86::CPU& cpu)
 void sub_5ce170(win32::WinApplication* app, x86::CPU& cpu)
 {
     static const bool batch = NFSU_DEV_BOOL("texture_batch", true);
+    if (!nfsu2_guest_base)
+        nfsu2_guest_base = win32::g_guestBase;
+    corolla_badging(cpu.ecx);
     textures::creating();
     if (batch)
         pf::gxm::Device::get().beginUploads();

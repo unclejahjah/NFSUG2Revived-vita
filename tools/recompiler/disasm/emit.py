@@ -46,6 +46,17 @@ def switched(module, fn, function_names, ctx, i, ins, code, expected, switch):
             native = '{ %s %s %s }' % (keep, native, back)
         mod = [l.replace(call, native) for l in code]
         return modswitch.block(switch.flag, mod, code)
+    if switch.kind == 'cave':
+        orig = list(code)
+        for j in range(i + 1, i + switch.span):
+            other = fn.instructions[j]
+            ctx.begin(j)
+            orig += ['// %s' % raw(module, fn, other)] + instruction_code(ctx, j, other, expected)
+            if ctx.used_slots != expected.get(j, set()):
+                raise AssertionError('0x%x: promoted stack slot accesses %s, generated %s'
+                                     % (other.address, expected.get(j), ctx.used_slots))
+        ctx.begin(i)
+        return modswitch.block(switch.flag, modswitch.cave_lines(fn, ctx, switch), orig)
     if switch.kind in ('operand', 'value'):
         (_, mod), = switch.mods
 

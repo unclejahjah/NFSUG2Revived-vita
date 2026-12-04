@@ -1,7 +1,7 @@
 // Native sub_5234c0 (thiscall, ret 4): the visual rating as a fixed value per game stage when the mod is on.
 
 #include "../mods_runtime.h"
-#include "../novisrep.h"
+#include "../../mods/no_visual_rep/no_visual_rep.h"
 #include <native/common.h>
 
 namespace ug2

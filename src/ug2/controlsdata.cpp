@@ -104,6 +104,11 @@ void clearAction(Binds* b, uint32_t action)
         if (b->map[i] == action || (other && b->map[i] == other))
             b->map[i] = 0;
     }
+    for (int k = 0; k < SecondCount; ++k)
+    {
+        if (b->map[SecondSlots[k]] == action || (other && b->map[SecondSlots[k]] == other))
+            b->map[SecondSlots[k]] = 0;
+    }
 }
 
 int sideOf(Control c)
@@ -112,6 +117,8 @@ int sideOf(Control c)
 }
 
 }
+
+const int SecondSlots[SecondCount] = { HatBase + 0, HatBase + 1, HatBase + 2, HatBase + 3 };
 
 Scheme presetScheme(int type)
 {
@@ -297,8 +304,14 @@ void onePerAction(Binds* b)
         for (int d = 0; d < 4; ++d)
         {
             const StickRole role = hat == 1 ? left : hat == 2 ? right : RoleNone;
+            const int entry = HatBase + 4 * hat + d;
+            bool second = false;
+            for (int k = 0; k < SecondCount; ++k)
+                second = second || SecondSlots[k] == entry;
+            if (second && b->map[entry] != FreeLookOffMark)
+                continue;               // a second action on a shared button (shared_binds)
             if (role != RoleShift || d >= 2)
-                b->map[HatBase + 4 * hat + d] = 0;
+                b->map[entry] = 0;
         }
     }
     if (right == RoleNone)
@@ -322,6 +335,31 @@ void onePerAction(Binds* b)
             if (b->map[j] == b->map[i])
                 b->map[j] = 0;
         }
+    }
+}
+
+void rightStickToFreeLook(Binds* b)
+{
+    const bool steered = b->flags[0] && (b->axisId[0] == AxisZ || b->axisId[0] == AxisRz);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (b->axisId[i] == AxisZ || b->axisId[i] == AxisRz)
+            b->flags[i] = 0;
+    }
+    for (int d = 0; d < 4; ++d)
+        b->map[HatRightStick + d] = 0;
+    b->map[FreeLookOff] = 0;
+    if (steered && !b->flags[0] && stickRole(*b, 0) == RoleNone)
+        setRole(b, 0, RoleSteer);
+    const StickRole left = stickRole(*b, 0);
+    const struct { uint32_t action; int button, axis; } pedals[2] = { { Accelerate, R1, 1 }, { Brake, L1, 2 } };
+    for (const auto& pedal : pedals)
+    {
+        bool held = left == RoleThrottle || b->flags[pedal.axis];
+        for (int i = 0; i < ButtonCount && !held; ++i)
+            held = b->map[i] == pedal.action;
+        if (!held && !b->map[pedal.button])
+            b->map[pedal.button] = pedal.action;
     }
 }
 
@@ -379,6 +417,168 @@ int controlInput(Control control)
     static const int Inputs[ControlCount] = { in::Triangle, in::Circle, in::Cross, in::Square, in::L, in::R, in::DpadUp,
         in::DpadDown, in::DpadLeft, in::DpadRight, -1, -1, in::RearL2, in::RearR2, in::RearL3, in::RearR3 };
     return control >= 0 && control < ControlCount ? Inputs[control] : -1;
+}
+
+}}
+
+namespace ug2 { namespace controlsdata {
+
+namespace
+{
+
+const char* const ControlKeys[ControlCount] = { "triangle", "circle", "cross", "square", "l", "r", "dpad_up", "dpad_down",
+    "dpad_left", "dpad_right", "left_stick", "right_stick", "rear_l2", "rear_r2", "rear_l3", "rear_r3" };
+
+bool holdOf(uint32_t holdActions, uint32_t action)
+{
+    return action < 32 && ((holdActions >> action) & 1) != 0;
+}
+
+int secondOn(const Seconds& s, Control control)
+{
+    for (int k = 0; k < SecondCount; ++k)
+        if (s.control[k] == control)
+            return k;
+    return -1;
+}
+
+void dropSecond(Binds* b, Seconds* s, int k)
+{
+    b->map[SecondSlots[k]] = 0;
+    s->control[k] = -1;
+}
+
+}
+
+const char* controlKey(Control control)
+{
+    return control >= 0 && control < ControlCount ? ControlKeys[control] : "";
+}
+
+int controlMapIndex(Control control)
+{
+    return control >= 0 && control < ControlCount ? ControlIndex[control] : -1;
+}
+
+Seconds noSeconds()
+{
+    Seconds s;
+    for (int k = 0; k < SecondCount; ++k)
+        s.control[k] = -1;
+    return s;
+}
+
+Seconds parseSeconds(const char* text)
+{
+    Seconds s = noSeconds();
+    if (!text)
+        return s;
+    int k = 0;
+    const char* p = text;
+    while (k < SecondCount)
+    {
+        const char* end = strchr(p, ',');
+        const size_t n = end ? size_t(end - p) : strlen(p);
+        for (int c = 0; c < ControlCount; ++c)
+        {
+            if (!isStick(Control(c)) && strlen(ControlKeys[c]) == n && !strncmp(p, ControlKeys[c], n))
+                s.control[k] = int8_t(c);
+        }
+        ++k;
+        if (!end)
+            break;
+        p = end + 1;
+    }
+    return s;
+}
+
+std::string secondsText(const Seconds& s)
+{
+    std::string out;
+    for (int k = 0; k < SecondCount; ++k)
+    {
+        if (k)
+            out += ",";
+        if (s.control[k] >= 0)
+            out += ControlKeys[s.control[k]];
+    }
+    return out;
+}
+
+unsigned controlsOf(const Binds& b, const Seconds& s, Entry entry)
+{
+    unsigned mask = controlsOf(b, entry);
+    const uint32_t action = EntryActions[entry];
+    for (int k = 0; action && k < SecondCount; ++k)
+    {
+        if (s.control[k] >= 0 && b.map[SecondSlots[k]] == action)
+            mask |= 1u << s.control[k];
+    }
+    return mask;
+}
+
+bool tidySeconds(const Binds& b, Seconds* s)
+{
+    bool changed = false;
+    for (int k = 0; k < SecondCount; ++k)
+    {
+        if (s->control[k] >= 0 && (!b.map[SecondSlots[k]] || b.map[SecondSlots[k]] == FreeLookOffMark))
+        {
+            s->control[k] = -1;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+bool bindControlShared(Binds* b, Seconds* s, Entry entry, Control control, uint32_t holdActions)
+{
+    const uint32_t action = EntryActions[entry];
+    if (!entryTakes(*b, entry, control))
+        return false;
+    if (!action || isStick(control) || ControlIndex[control] < 0)
+    {
+        // a stick (or free look): as before, and the entry's second binds go
+        if (!bindControl(b, entry, control))
+            return false;
+        tidySeconds(*b, s);
+        return true;
+    }
+    const bool hold = holdOf(holdActions, action);
+    clearAction(b, action);                         // (its other binds, its second ones too)
+    tidySeconds(*b, s);
+    const int index = ControlIndex[control];
+    const uint32_t first = b->map[index];
+    const int k = secondOn(*s, control);
+    const uint32_t second = k >= 0 ? b->map[SecondSlots[k]] : 0;
+    if (first && holdOf(holdActions, first) != hold)
+    {
+        // the button's action is of the other mode: both stay, ours as its second action (one of ours already there
+        // is of our mode, so it goes)
+        int free = k;
+        for (int j = 0; free < 0 && j < SecondCount; ++j)
+            if (s->control[j] < 0 && !b->map[SecondSlots[j]])
+                free = j;
+        if (free >= 0)
+        {
+            b->map[SecondSlots[free]] = action;
+            s->control[free] = int8_t(control);
+            return true;
+        }
+        // (no second slot free: replaced, as before)
+    }
+    b->map[index] = action;
+    if (second && holdOf(holdActions, second) == hold)
+        dropSecond(b, s, k);                        // same mode as ours: it goes
+    return true;
+}
+
+bool unbindEntryShared(Binds* b, Seconds* s, Entry entry)
+{
+    const Binds before = *b;
+    const bool changed = unbindEntry(b, entry);
+    tidySeconds(*b, s);
+    return changed || memcmp(&before, b, sizeof(before)) != 0;
 }
 
 }}

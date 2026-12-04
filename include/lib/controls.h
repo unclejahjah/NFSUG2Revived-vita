@@ -134,7 +134,8 @@ void setStickRoles(const StickRoles& roles);
 // Free-look hook: the record leaves the right stick unbound.
 bool rightStickUnbound();
 
-// Hats of the joystick (the race map's hat entries 16 to 31, four per hat: down, up, left, right). Hat 0 stays centred.
+// Hats of the joystick (the race map's hat entries 16 to 31, four per hat: down, up, left, right). Hat 0 carries
+// the second actions of shared buttons (setSharedInputs).
 const int HatLeftStick = 1;     // left stick flicks
 const int HatRightStick = 2;    // right stick flicks
 const int HatCount = 3;
@@ -210,7 +211,7 @@ struct State
     int         pov[HatCount];      // hats in hundredths of a degree, -1 centred
     bool        openIme;            // the on-screen keyboard chord was pressed
     bool        openSettings;       // the Vita Settings chord (Select + Up) was pressed
-    int         sayChord;           // quick chat: the slot 0-6 picked (quickChatSlots: 6 is add friend), -1 none
+    int         sayChord;           // quick chat: QuickChatPick (a slot 0-15, add friend, a "Message who?" name), -1 none
     bool        chatText;           // quick chat's menu open and Select pressed: a typed message (roam_vita.cpp)
 };
 
@@ -231,6 +232,7 @@ private:
     bool        m_chatUsed;         // a phrase was picked during this press
     uint32_t    m_chatSwallow;      // phrase buttons pressed with it, kept from the game until released
     bool        m_chatOpen;         // quick chat's menu is open (a press of its button opens it, the next closes it)
+    int         m_chatGroup;        // ...and its group open (0-3), -1 while it shows the four groups
     uint64_t    m_chatPulseEndUs;   // quick_chat_mode=hold: a short tap of the chat button reaches the game until then
     uint64_t    m_actHeldUs[InputCount];    // hold_binds: since when each held-only input has been down (0 up)
     float       m_steer;            // steering=digital: the left stick's ramped X position
@@ -245,6 +247,9 @@ private:
         uint32_t pulsePoll;         // ...and until the game has read the pad twice since (pollCount)
     };
     Hold        m_hold[5];          // horn, drift, a race lobby's Up, Down and Left (setLobbyKeys)
+    Hold        m_shared[4];        // shared_binds: per second slot, the shared button's press (pulse: the tap's)
+    uint64_t    m_sharedHatEndUs[4];// ...a tap of the second action (a Press one) reaches the game until then
+    uint32_t    m_sharedHatPoll[4]; // ...and until the game has read the pad twice since
     bool        m_lobbyDownFired;   // quick chat's button held on into the lobby's Down: fired once this press
     bool        m_flickArmed[2];    // per stick: back under the re-arm level since the last flick
     uint64_t    m_shiftEndUs[2][2]; // per stick: up and down flick hats end
@@ -270,6 +275,28 @@ int quickChatButton();
 // Free roam proper (driving, quick chat on) says so each frame, with pf::ticksUs(): only then is the button taken.
 void setQuickChatLive(uint64_t nowUs);
 void quickChatSlots(Input slots[7]);
+// Quick chat's sixteen phrases in four groups of four (nfsu2.xyz's layout, Jah 2026-12-04): its button opens the
+// groups, a direction opens one, the same direction again says that phrase. dir[] in the order up, right, down, left:
+// the D-pad, or the face buttons (Triangle, Circle, Cross, Square) when the button is on the D-pad. addFriend adds the
+// player nose to nose (the groups' page), back leaves an open group.
+struct QuickChatKeys
+{
+    Input dir[4];
+    Input addFriend;
+    Input back;
+};
+void quickChatKeys(QuickChatKeys* keys);
+// What State::sayChord holds: a slot (group * 4 + place), or one of these
+enum QuickChatPick
+{
+    QuickChatSlots      = 16,
+    QuickChatAddFriend  = 16,
+    QuickChatPickName   = 20,   // 20-23: the "Message who?" name on dir[0..3] (setQuickChatPicker)
+};
+// The menu's group open now (0-3), -1 for the four groups' page
+int quickChatGroup();
+// roam_vita.cpp: the menu shows "Message who?", so a direction picks a name (QuickChatPickName + d)
+void setQuickChatPicker(bool on);
 // Since when quick chat's menu has been open in free roam (pf::ticksUs), 0 when it is closed. Its button opens it and
 // closes it again (Jah 2026-12-01: a toggle, not held); a phrase picked closes it too.
 uint64_t quickChatHeldSince();
@@ -278,6 +305,18 @@ void closeQuickChat();
 // Customize's Hold on the game's own actions (hold_binds): these inputs reach the game, while driving, only once held
 // a quarter of a second (a tap does nothing); controlslink.cpp works them out from the binds.
 void setHoldInputs(uint32_t inputs);
+// Two of the game's actions on one button (Customize, cfg shared_binds; Jah 2026-12-02): the button's own action and a
+// second one the race map keeps in a hat entry the Vita never moves (slot 0..3: hat 0 down, up, left, right). While driving the button is never passed straight to the game: a tap sends the one set to
+// Press, held a quarter of a second it sends the one set to Hold for as long as it is held.
+struct SharedInput
+{
+    int  input;         // Input
+    int  slot;          // 0..3
+    bool firstHold;     // the button's own action is set to Hold
+    bool secondHold;    // the second action is set to Hold
+};
+const int SharedMax = 4;
+void setSharedInputs(const SharedInput* list, int count);
 // The game read the pad (Gamepad::getState): a held button's tap is kept until the game has seen it.
 void notePoll();
 // Free roam's horn (horn_button: dpad_left by default, held; dpad_right, rear_l3, rear_r3 or off): held now, while free

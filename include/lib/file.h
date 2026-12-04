@@ -3,6 +3,7 @@
 
 #include <lib/winapp.h>
 #include <winapi/types.h>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,8 @@ enum
     FILE_FLAG_WRITE_THROUGH         = 0x80000000
 };
 
+struct Splice;
+
 class FileEnumerator : public GenericResource
 {
 public:
@@ -92,6 +95,8 @@ public:
     static bool setCurrentDirectory(const char* path);
     static void setDataDirectory(const char* path);
     static void setCdDirectory(const char* path);
+    // Reads of these files (lower-case relative: host path) open there.
+    static void setOverlay(const std::map<std::string, std::string>& files);
     static x86::reg32 remove(const char* filename);
     // Closes the read-only files kept open after their close.
     static void dropParked();
@@ -100,8 +105,8 @@ public:
     static void prewarm(const char* guestPath);
     // Size and free space of the volume holding the data folder, in bytes. False if unknown.
     static bool diskSpace(x86::reg64* total, x86::reg64* free);
-    // Host path of a guest path, without a trailing separator.
-    static std::string hostPath(const char* path);
+    // Guest path's host path, no trailing separator; optionally the overlay's.
+    static std::string hostPath(const char* path, bool overlay = false);
     // False for a host path in the read-only CD folder (host build).
     static bool writable(const std::string& hostPath);
     // Logs one save-folder operation when save_log is on; a null path is always logged.
@@ -111,6 +116,10 @@ public:
     // Applies the filter to reads of files opened later whose host path ends with the suffix (lower case).
     // Before guest code runs.
     static void setReadFilter(const char* pathSuffix, ReadFilter filter);
+    // Asked at each open of a game file a mod pack changes (relative path, lower case): false reads the game's own.
+    static void setSpliceGate(bool (*gate)(const char* relative));
+    // Whether a mod pack is there for this game file (relative path, lower case) and fits it.
+    static bool hasSplice(const char* relative);
 
     operator void*() { return reinterpret_cast<void*>(static_cast<intptr_t>(m_file)+1); }
 private:
@@ -127,6 +136,10 @@ private:
     mutable x86::reg32 m_size = 0;
 
     bool reopenAt(off_t position);
+    // A game file a mod pack changes (MODPACKS/<mod>/..., VINYLPACKS/...): its reads are the pack's.
+    void attachSplice(const char* guestPath);
+    x86::reg32 readSplice(void* buffer, x86::reg32 max, x86::reg32* totalRead);
+    const Splice* m_splice = nullptr;
 
     std::string m_target;       // save file written through a temporary file: where it goes on close
     bool m_save = false;        // a file in the save folder

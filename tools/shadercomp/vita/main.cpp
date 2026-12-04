@@ -9,7 +9,7 @@ int _newlib_heap_size_user = 96 * 1024 * 1024;
 
 int main()
 {
-    shadercomp::runIfRequested("ux0:data/NeedForSpeedUnderground2/shaders");
+    shadercomp::runIfRequested("ux0:data/NFSU2REVD/shaders");
     sceKernelExitProcess(0);
     return 0;
 }

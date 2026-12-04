@@ -17153,7 +17153,7 @@ _ZN3ug210sub_55dc50EPN5win3214WinApplicationERN3x863CPUE:1
 1
 0
 
-@NFSU_SOURCE_DIR@/src/ug2/mods_require.cpp;_ZN3ug26modreq12_GLOBAL__N_16EuCarsD0Ev
+@NFSU_SOURCE_DIR@/src/mods/extra_options/eu_cars_settings.cpp;_ZN3ug26modreq12_GLOBAL__N_16EuCarsD0Ev
 # Func Hash:
 742261418966908927
 # Num Counters:
@@ -17161,7 +17161,7 @@ _ZN3ug210sub_55dc50EPN5win3214WinApplicationERN3x863CPUE:1
 # Counter Values:
 0
 
-@NFSU_SOURCE_DIR@/src/ug2/mods_require.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars15requirementsMetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE
+@NFSU_SOURCE_DIR@/src/mods/extra_options/eu_cars_settings.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars15requirementsMetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE
 # Func Hash:
 375375619132052828
 # Num Counters:
@@ -17199,7 +17199,7 @@ _ZN3ug210sub_55dc50EPN5win3214WinApplicationERN3x863CPUE:1
 0
 0
 
-@NFSU_SOURCE_DIR@/src/ug2/mods_require.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars18requirementsStringERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE
+@NFSU_SOURCE_DIR@/src/mods/extra_options/eu_cars_settings.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars18requirementsStringERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE
 # Func Hash:
 234856436561764641
 # Num Counters:
@@ -430864,9 +430864,9 @@ _ZN3ug25modrt5stateENS_6modreq9SettingIdERKNSt7__cxx1112basic_stringIcSt11char_t
 # NumValueSites:
 2
 1
-@NFSU_SOURCE_DIR@/src/ug2/mods_require.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars15requirementsMetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE:6
+@NFSU_SOURCE_DIR@/src/mods/extra_options/eu_cars_settings.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars15requirementsMetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE:6
 1
-@NFSU_SOURCE_DIR@/src/ug2/mods_require.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars18requirementsStringERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE:6
+@NFSU_SOURCE_DIR@/src/mods/extra_options/eu_cars_settings.cpp;_ZNK3ug26modreq12_GLOBAL__N_16EuCars18requirementsStringERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE:6
 # ValueKind = IPVK_MemOPSize:
 1
 # NumValueSites:

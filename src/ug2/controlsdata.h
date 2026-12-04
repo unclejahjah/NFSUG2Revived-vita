@@ -6,6 +6,7 @@
 
 #include <lib/controls.h>
 #include <cstdint>
+#include <string>
 
 namespace ug2 { namespace controlsdata {
 
@@ -99,6 +100,36 @@ bool unbindEntry(Binds* binds, Entry entry);
 bool isStick(Control control);
 // One control per action: stick pairs win, then lowest button.
 void onePerAction(Binds* binds);
+// Pre-0.9.0 import: right stick becomes free look, losses fall back.
+void rightStickToFreeLook(Binds* binds);
+
+// Two actions on one button (Jah 2026-12-02): one set to Press, the other to Hold. The game's race map has one action
+// per button, so the second action sits in a race map hat entry the Vita never moves (hat 0's four directions; the
+// game reads three hats, so hat 3 is not one), and cfg shared_binds says which button each of those entries belongs
+// to. controls.cpp then sends a tap of the button to the Press one and a hold to the Hold one.
+const int SecondCount = 4;
+extern const int SecondSlots[SecondCount];      // race map entries 16..19: hat 0 down, up, left, right
+struct Seconds
+{
+    int8_t control[SecondCount];                // the Control each slot is on, -1 none
+};
+Seconds noSeconds();
+// cfg shared_binds: SecondCount comma-separated control keys ("dpad_left", "cross"...; empty for none)
+Seconds parseSeconds(const char* text);
+std::string secondsText(const Seconds& seconds);
+const char* controlKey(Control control);
+// The race map entry of a button control, -1 for a stick.
+int controlMapIndex(Control control);
+// Bit per Control the entry is bound to, its second binds too.
+unsigned controlsOf(const Binds& binds, const Seconds& seconds, Entry entry);
+// Binds entry to control. holdActions: bit per race action set to Hold. When the control already has an action of the
+// other mode (Press vs Hold) the two share it (the new one in a free second slot); one of the same mode is replaced,
+// as before. False, nothing changed, when the control cannot take it.
+bool bindControlShared(Binds* binds, Seconds* seconds, Entry entry, Control control, uint32_t holdActions);
+// Clears the entry, its second binds too; false if unchanged.
+bool unbindEntryShared(Binds* binds, Seconds* seconds, Entry entry);
+// Second slots whose control or action is gone are forgotten; true if seconds changed.
+bool tidySeconds(const Binds& binds, Seconds* seconds);
 
 // Customize's Hold/Press switch: every entry but steering, Accelerate, Brake and free look (Jah 2026-12-01)
 inline bool entryHoldable(Entry e)

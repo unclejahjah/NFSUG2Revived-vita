@@ -25,8 +25,13 @@ void revived_friend_ask(const std::string& name);
 std::string revived_friend_status(unsigned* version);
 // src/lib/winapi/revived/roam/stance_vita.c: the stance read from the .ini again at the next car drawn
 extern "C" void stance_reload(void);
+extern "C" void plates_reload(void);
+extern "C" void roam_host_opt_set(const char* key, const char* value);   // roam_vita.cpp: an .ini row read live
 extern "C" int stance_menu_get(const char* key, char* out, int n);
 extern "C" void stance_menu_set(const char* key, const char* value);
+extern "C" int stance_driven_named(const char* name);   // stance_vita.c: the car we drive is of that car type
+// quick chat's library (the numbers are nfsu2.xyz's wire numbers), its categories and the groups' names
+#include "../lib/winapi/revived/roam/phrases.h"
 
 namespace ug2 { namespace options {
 
@@ -40,7 +45,9 @@ namespace
 // Extra: Extra Options' settings file; its keys are "Section.Key" (a bare key is in [Gameplay]); a value of "" means
 // the key's line is removed, which leaves the game vanilla for it (as the start-up screen's Mods tab writes it).
 // Rep: the Visual Reputation Remover's own file (scripts/NFSU2VitaNoVisualRep.ini, [NFSU2]).
-enum Store { Cfg, Ini, Extra, Car, Rep };
+// Chat: Social's quick chat rows for one group at a time (chatValue, chatCycle): they show and change the .ini's
+// QuickChatPhrases and QuickChatGroups, kept on the hidden page QuickChatData.
+enum Store { Cfg, Ini, Extra, Car, Rep, Chat };
 // Action: a row that does something (the cloud saves'). Heading: a group's name inside a page, a row that sets nothing.
 enum Kind { Choice, Text, Secret, Action, Heading };
 
@@ -69,6 +76,12 @@ struct Item
 const Option OnOff[] = { { "on", "On" }, { "off", "Off" } };
 const Option IniOnOff[] = { { "1", "On" }, { "0", "Off" } };
 const Option HoodOff[] = { { "0", "Fitted" }, { "1", "Removed" } };
+const Option RideHeights[] = { { "-100", "-100 mm (lower)" }, { "-90", "-90 mm (lower)" }, { "-80", "-80 mm (lower)" },
+                               { "-70", "-70 mm (lower)" }, { "-60", "-60 mm (lower)" }, { "-50", "-50 mm (lower)" },
+                               { "-40", "-40 mm (lower)" }, { "-30", "-30 mm (lower)" }, { "-20", "-20 mm (lower)" },
+                               { "-10", "-10 mm (lower)" }, { "0", "0 mm (the car's own)" }, { "10", "+10 mm" },
+                               { "20", "+20 mm" }, { "30", "+30 mm" }, { "40", "+40 mm" }, { "50", "+50 mm" },
+                               { "60", "+60 mm" } };
 const Option VisualRep[] = { { "0", "Shown" }, { "1", "Removed" } };
 const Option Network[] = { { "revived", "On" }, { "direct", "Local Wi-Fi only" }, { "off", "Off" } };
 const Option Movies[] = { { "vp6preferred", "Converted, else VP6" }, { "vp6only", "VP6 only" } };
@@ -166,6 +179,23 @@ const Item Mods[] = {
     { "Stance", Ini, "Stance", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
       "Camber, offset and tire width per car (Stance Mod by Archie, as on nfsu2.xyz), set in Customize's Body Shop "
       "(Stance, after Rims). Only the look changes; players near you in free roam see it." },
+    { "Show hidden races", Ini, "HiddenRaces", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
+      "The career's 33 hidden races on the map like the others (Show Hidden Races Mod by MaxHwoy, as on nfsu2.xyz). "
+      "Read at start-up." },
+    { "GPS distance", Ini, "GpsDistance", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
+      "The distance to your GPS destination under the GPS arrow, in your Speedometer Units (GPS Distance by "
+      "roman01la, as on nfsu2.xyz). Read at start-up." },
+};
+
+// nfsu2.xyz's career settings ("More game settings" in the browser): Race again (careerxyz.cpp).
+const Option RaceAgainCounts[] = { { "1", "1" }, { "2", "2" }, { "3", "3 (the default)" }, { "4", "4" }, { "5", "5" },
+                                   { "6", "6" }, { "8", "8" } };
+const Item Career[] = {
+    { "Race again", Ini, "RaceAgain", Choice, OPTIONS(IniOnOff), "0", 0, nullptr,
+      "Races you won in the career's finished stages come back on the map, a few at a time, and winning one pays its "
+      "prize again (as on nfsu2.xyz). Answering No on a won race's card keeps it won. Read at start-up." },
+    { "Races back at a time", Ini, "RaceAgainCount", Choice, OPTIONS(RaceAgainCounts), "3", 0, nullptr,
+      "How many won races Race again puts back on the map at once; a new pick after each race. Read at start-up." },
 };
 
 // The Car Shop's Stance page (Customize, Body Shop, Stance after Rims: menu_entry.cpp): the stance of the car driven,
@@ -183,10 +213,27 @@ const Item StanceShop[] = {
       "How far the rear wheels stand out from the body (in, below 0)." },
     { "Tire width", Car, "TireWidth", Choice, OPTIONS(TireWidths), "100", 0, nullptr,
       "The tires' width, of the car's own." },
+    // stance_vita.c's ride height and wing off (Jah 2026-12-02, as nfsu2.xyz's stance): this car's own, as the hood's
+    { "Front ride height", Car, "RideHeight", Choice, OPTIONS(RideHeights), "0", 0, nullptr,
+      "How low or high the front of the body sits over the wheels. Only the look changes; players near you in free "
+      "roam see it." },
+    { "Rear ride height", Car, "RideHeightRear", Choice, OPTIONS(RideHeights), "0", 0, nullptr,
+      "How low or high the rear of the body sits over the wheels (apart from the front's: the body tilts). Only the "
+      "look changes; players near you in free roam see it." },
+    { "Wing", Car, "Wing", Choice, OPTIONS(HoodOff), "0", 0, nullptr,
+      "Take this car's wing (spoiler) off. Players near you in free roam see it too. Your spoiler part stays yours." },
     // stance_vita.c's hood off: this car's own, whatever the Stance switch (Hoods in the Body Shop pick the part)
     { "Hood", Car, "Hood", Choice, OPTIONS(HoodOff), "0", 0, nullptr,
       "Take this car's hood off: the engine shows, in races, free roam and the menus. Players near you in free roam "
       "see it too. Your hood part stays yours." },
+    // our license plate (plates_vita.c): one for every car, as nfsu2.xyz's; on your car at once, and friends see it
+    { "License plate", Ini, "Plate", Text, nullptr, 0, "", 8, "The game's own",
+      "Up to 8 letters and digits on your plate, the same on every car. Players near you in free roam see it." },
+    // the Corolla's factory stickers (corolla_vita.c), as nfsu2.xyz's Decals entry; every Corolla on your screen.
+    // Last on the page: itemCount leaves it out when the car we drive is not a Corolla
+    { "Corolla stickers", Ini, "CorollaStickers", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
+      "Off takes the Corolla's GT-S stripe and TWIN CAM 16 stickers off; its Toyota, Corolla and GT-S badges stay. "
+      "Every Corolla you see, from the next time it loads. Only on your screen." },
 };
 
 const Item Multiplayer[] = {
@@ -264,8 +311,13 @@ const Option NeonLevels[] = { { "1", "1.0 (the game's)" }, { "0", "Off" }, { "0.
 const Option HoldPress[] = { { "hold", "Hold" }, { "press", "Press" } };
 const Option ToggleHold[] = { { "toggle", "Toggle" }, { "hold", "Hold" } };
 
-// Quick chat's phrases (nfsu2.xyz's, src/lib/winapi/revived/roam/phrases.h) by their numbers: the common ones.
-const Option Phrases[] = { { "0", "Hey!" }, { "1", "Nice car!" }, { "2", "Thanks!" }, { "3", "Bye!" }, { "4", "Yes" }, { "5", "No" }, { "6", "Sorry!" }, { "7", "lol" }, { "8", "Follow me!" }, { "9", "Wait up!" }, { "10", "Let's go!" }, { "11", "Nice!" }, { "12", "Race?" }, { "13", "Join my race!" }, { "14", "gg" }, { "15", "One more?" }, { "16", "Yo!" }, { "17", "Hi all!" }, { "18", "Welcome!" }, { "19", "Welcome back!" }, { "20", "Long time no see!" }, { "21", "Good luck!" }, { "22", "Have fun!" }, { "23", "Gotta go!" }, { "24", "See you around!" }, { "25", "Good night!" }, { "26", "brb" }, { "27", "Back!" }, { "28", "Sure!" }, { "29", "Maybe" }, { "30", "Okay" }, { "31", "Nope" }, { "33", "On my way!" }, { "41", "ty" }, { "42", "np" }, { "44", "My bad!" } };
+// Quick chat (Jah 2026-12-04: nfsu2.xyz's sixteen in four groups of four): Social shows one group at a time, picked
+// on its Group row; its name and its four phrases (up, right, down, left) follow. The phrases' rows step through the
+// whole library (phrases.h), category by category.
+const Option ChatGroups[] = { { "0", "1 (Up)" }, { "1", "2 (Right)" }, { "2", "3 (Down)" }, { "3", "4 (Left)" } };
+const Option ChatNone[] = { { "", "" } };
+const char ChatDefaultPhrases[] = "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,152";
+const char ChatDefaultGroups[] = "hi,reply,drive,race";
 
 // Social: friends, then crews just beneath, then quick chat, each under its heading row.
 // (13 rows at most on a page: the game's options list draws no text past its 13th, 2026-11-26)
@@ -280,20 +332,26 @@ const Item Social[] = {
       "Each crew's colour in the order of Crews, 6 hex digits each, joined by commas (3cd2ff, ff4646)." },
     { "Quick chat", Cfg, "", Heading, nullptr, 0, "", 0, nullptr, nullptr },
     { "Quick chat", Ini, "QuickChat", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "Say a set phrase to the players near you: hold the quick chat button and press a phrase button. Theirs show "
-      "after their names, in every player's own language on nfsu2.xyz." },
-    { "Phrase 1", Ini, "Say1", Choice, OPTIONS(Phrases), "0", 0, nullptr,
-      "The quick chat phrase in slot 1 (see Quick chat button for its button)." },
-    { "Phrase 2", Ini, "Say2", Choice, OPTIONS(Phrases), "2", 0, nullptr,
-      "The quick chat phrase in slot 2 (see Quick chat button for its button)." },
-    { "Phrase 3", Ini, "Say3", Choice, OPTIONS(Phrases), "12", 0, nullptr,
-      "The quick chat phrase in slot 3 (see Quick chat button for its button)." },
-    { "Phrase 4", Ini, "Say4", Choice, OPTIONS(Phrases), "8", 0, nullptr,
-      "The quick chat phrase in slot 4 (see Quick chat button for its button)." },
-    { "Phrase 5", Ini, "Say5", Choice, OPTIONS(Phrases), "14", 0, nullptr,
-      "The quick chat phrase in slot 5 (see Quick chat button for its button)." },
-    { "Phrase 6", Ini, "Say6", Choice, OPTIONS(Phrases), "1", 0, nullptr,
-      "The quick chat phrase in slot 6 (see Quick chat button for its button)." },
+      "Say a set phrase to the players near you: press the quick chat button, a direction for a group, then a "
+      "direction for its phrase. Theirs show after their names, in every player's own language on nfsu2.xyz." },
+    { "Group", Chat, "group", Choice, OPTIONS(ChatGroups), "0", 0, nullptr,
+      "The group of four phrases the rows below show and change: each opens on its direction in the quick chat menu." },
+    { "Group name", Chat, "name", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's name in the quick chat menu (one of nfsu2.xyz's phrase categories)." },
+    { "Up", Chat, "0", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Up. Left and Right step through every phrase, category by category." },
+    { "Right", Chat, "1", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Right. Left and Right step through every phrase, category by category." },
+    { "Down", Chat, "2", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Down. Left and Right step through every phrase, category by category." },
+    { "Left", Chat, "3", Choice, OPTIONS(ChatNone), "", 0, nullptr,
+      "The group's phrase on Left. Left and Right step through every phrase, category by category." },
+};
+
+// Quick chat's layout in the .ini, never shown (Social's Chat rows edit it)
+const Item QuickChatData[] = {
+    { "Quick chat phrases", Ini, "QuickChatPhrases", Text, nullptr, 0, ChatDefaultPhrases, 80, nullptr, nullptr },
+    { "Quick chat groups", Ini, "QuickChatGroups", Text, nullptr, 0, ChatDefaultGroups, 60, nullptr, nullptr },
 };
 
 const Item FreeRoam[] = {
@@ -328,13 +386,6 @@ const Item FreeRoam[] = {
 // NFSU2 Revived's other free-roam features, a page of their own: the game's options list draws no text for the rows
 // past the 13th (Free Roam had 21; 2026-11-26 the last ones were invisible, but still changed with Left/Right).
 const Item FreeRoamExtras[] = {
-    { "Player messages", Ini, "Messages", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "A line at the top of the screen when a player joins free roam, leaves, goes into a race or opens a race "
-      "nearby. Never while you race." },
-    { "Outruns with players", Ini, "Outruns", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "Stay close to another player for a few seconds and the outrun icon comes up: Engage challenges them to the "
-      "game's own outrun, or to a drift battle when your drift mode is on. Off: nobody can challenge you, and you "
-      "challenge nobody." },
     { "Blocked players", Ini, "Blocked", Text, nullptr, 0, "", 255, "None",
       "Names as they show over cars, joined by commas (up to 32). You and they never see each other in free roam: "
       "no car, name, quick chat, outrun or race lobby. Takes effect the next time you go online." },
@@ -342,9 +393,6 @@ const Item FreeRoamExtras[] = {
       "Your horn in free roam: the players near you hear it from your car. Off: you have none, theirs still sound." },
     { "Other players' car sounds", Ini, "CarSounds", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
       "Hear the other players' engines, nitrous and hydraulics from their cars, with the game's own sounds." },
-    { "Show-off", Ini, "ShowOff", Choice, OPTIONS(IniOnOff), "1", 0, nullptr,
-      "With the car standing, Select + L opens the hood, then the trunk, the doors, all, and closes them. Players "
-      "near you see them open, and you see theirs." },
     // NFSU2 Extra Options' drift settings (every drift, not only free roam's; read at start-up)
     { "Drift multiplier limit", Extra, "Drift.MaximumMultiplier", Choice, OPTIONS(DriftMultipliers), "", 0, nullptr,
       "Highest drift multiplier, x1 to x9 (Extra Options). Heights drift races' set scores are scaled to match." },
@@ -484,7 +532,8 @@ struct Page
     int         count;
 };
 
-// The browser's Settings sections, the Vita's settings in each (Frame rate's one row is in Game). Ten at most: the
+// The browser's Settings sections, the Vita's settings in each (Frame rate's one row is in Game). Ten at most (Career
+// is the tenth): the
 // game's UI_OptionsMain shows 11 icons, and Save and Restart is the 11th (with 12 pages Mods and it were not shown).
 const Page Pages[] = {
     { "Multiplayer", OPTIONS(Multiplayer) },
@@ -496,13 +545,16 @@ const Page Pages[] = {
     { "Game", OPTIONS(Game) },
     { "Saves", OPTIONS(Saves) },
     { "Mods", OPTIONS(Mods) },
+    { "Career", OPTIONS(Career) },
     // Pages past Vita Settings' own (groupCount leaves them out), edited from the game's own screens:
     { "Controller", OPTIONS(Controller) },   // rows on Options > Controls and its Sticks screen (controlsshell.cpp ControlsSettings)
-    { "Stance", OPTIONS(StanceShop) },   // the Car Shop's page, last
+    { "Stance", OPTIONS(StanceShop) },   // the Car Shop's page
+    { "Quick chat data", OPTIONS(QuickChatData) },   // never shown: Social's quick chat rows
 };
 const int PageCount = int(sizeof(Pages) / sizeof(Pages[0]));
-const int StancePage = PageCount - 1;
-const int ControllerPage = PageCount - 2;
+const int ChatDataPage = PageCount - 1;
+const int StancePage = PageCount - 2;
+const int ControllerPage = PageCount - 3;
 
 // Written when free roam is first turned on without an .ini: the PC mod's file with the Vita's defaults.
 const char FreeRoamSection[] = "FreeRoam";
@@ -535,23 +587,30 @@ const char IniTemplate[] =
     "Flag =\n"
     "; the flags before the names drawn on your screen (1) or not (0)\n"
     "ShowFlags = 1\n"
-    "; the game's own ring at race spots with no career marker (1) or none (0), and the ring while a lobby is open\n"
+    "; the game's own ring at race spots with no career marker (1) or none (0)\n"
     "RaceRings = 1\n"
-    "RingLobby = XEE_WORLD_CHALLENGE\n"
-    "; a line at the top of the screen when a player joins free roam, leaves or goes into a race (1 on, 0 off)\n"
-    "Messages = 1\n"
     "\n"
-    "; quick chat (1 on, 0 off) and the phrase numbers of slots 1-6 (the cfg's quick_chat_button picks them)\n"
+    "; quick chat (1 on, 0 off); its sixteen phrases by their numbers, four groups of four (up, right, down,\n"
+    "; left), and the four groups' names (hi, reply, thanks, nice, drive, meet, race, react, help, quote)\n"
     "QuickChat = 1\n"
-    "Say1 = 0\n"
-    "Say2 = 2\n"
-    "Say3 = 12\n"
-    "Say4 = 8\n"
-    "Say5 = 14\n"
-    "Say6 = 1\n"
+    "QuickChatPhrases = 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,152\n"
+    "QuickChatGroups = hi,reply,drive,race\n"
     "\n"
     "; players you never see in free roam, nor they you: names as over cars, joined by commas (up to 32)\n"
     "Blocked =\n"
+    "\n"
+    "; your license plate, up to 8 letters and digits, seen by the players near you (empty = the game's own)\n"
+    "Plate =\n"
+    "\n"
+    "; nfsu2.xyz's mods, free roam on or off: the career's hidden races on the map, and the distance to the GPS\n"
+    "; destination under its arrow (1 on, 0 off)\n"
+    "HiddenRaces = 0\n"
+    "GpsDistance = 0\n"
+    "\n"
+    "; nfsu2.xyz's Race again: won races of the career's finished stages back on the map, a few at a time\n"
+    "; (RaceAgainCount, 1 to 8), their prize paid again (1 on, 0 off)\n"
+    "RaceAgain = 0\n"
+    "RaceAgainCount = 3\n"
     "\n"
     "; 1 = friends' cars are solid; 0 = ghost cars you drive through; none = traffic is a ghost too\n"
     "Collide = 0\n"
@@ -560,13 +619,10 @@ const char IniTemplate[] =
     "; horn_button honks), and the other players' engines, nitrous and hydraulics heard (1) or not (0)\n"
     "Horn = dual\n"
     "CarSounds = 1\n"
-    "; the show-off: Select + L opens the hood, the trunk, the doors (1 on, 0 off)\n"
-    "ShowOff = 1\n"
     "; your cars' stances (1 on), each set in Customize's Body Shop, Stance (kept beside the profile)\n"
     "Stance = 0\n"
-    "\n"
-    "; outruns with other players: stay near one and press Engage to challenge them (1 on, 0 off)\n"
-    "Outruns = 1\n"
+    "; the Corolla's GT-S stripe and TWIN CAM 16 stickers (1) or not (0), on your screen\n"
+    "CorollaStickers = 1\n"
     "\n"
     "; group size, you included (2..33), and friends' cars shown at once (0..5)\n"
     "MaxPlayers = 8\n"
@@ -802,6 +858,120 @@ const Item& item(int g, int i)
     return Pages[g].items[i];
 }
 
+// ---- Quick chat's rows (Store Chat) -----------------------------------------------------------------------------------
+
+int s_chatGroup = 0;            // Social's Group row: the group its rows show (not saved)
+
+std::vector<std::string> chatWords(const std::string& v)
+{
+    std::vector<std::string> out;
+    std::string cur;
+    for (size_t i = 0; i <= v.size(); ++i)
+    {
+        const char c = i < v.size() ? v[i] : ',';
+        if (c == ',' || c == ' ' || c == '\t')
+        {
+            if (!cur.empty())
+                out.push_back(cur);
+            cur.clear();
+        }
+        else
+            cur += char(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    }
+    return out;
+}
+
+int chatCategory(const std::string& id)
+{
+    for (int c = 0; c < ROAM_PHRASE_CATS; ++c)
+        if (id == ROAM_PHRASE_CAT_IDS[c])
+            return c;
+    return -1;
+}
+
+// the .ini's sixteen and four as roam_vita.cpp reads them (not sixteen good numbers, or not four names: the default)
+void chatLayout(int phrases[16], int groups[4])
+{
+    std::vector<std::string> n = chatWords(s_values[ChatDataPage][0]);
+    bool good = n.size() == 16;
+    for (size_t i = 0; good && i < 16; ++i)
+    {
+        char* end = nullptr;
+        const long v = strtol(n[i].c_str(), &end, 10);
+        good = end && !*end && v >= 0 && v < ROAM_PHRASE_N;
+    }
+    if (!good)
+        n = chatWords(ChatDefaultPhrases);
+    for (int i = 0; i < 16; ++i)
+        phrases[i] = atoi(n[size_t(i)].c_str());
+    std::vector<std::string> g = chatWords(s_values[ChatDataPage][1]);
+    bool named = g.size() == 4;
+    for (size_t i = 0; named && i < 4; ++i)
+        named = chatCategory(g[i]) >= 0;
+    if (!named)
+        g = chatWords(ChatDefaultGroups);
+    for (int i = 0; i < 4; ++i)
+        groups[i] = chatCategory(g[size_t(i)]);
+}
+
+void chatStore(const int phrases[16], const int groups[4])
+{
+    std::string p, g;
+    for (int i = 0; i < 16; ++i)
+        p += (i ? "," : "") + std::to_string(phrases[i]);
+    for (int i = 0; i < 4; ++i)
+        g += std::string(i ? "," : "") + ROAM_PHRASE_CAT_IDS[groups[i]];
+    s_values[ChatDataPage][0] = p;
+    s_values[ChatDataPage][1] = g;
+}
+
+// the library in the rows' order: category by category, by number within one
+const std::vector<int>& chatOrder()
+{
+    static std::vector<int> order;
+    if (order.empty())
+        for (int c = 0; c < ROAM_PHRASE_CATS; ++c)
+            for (int i = 0; i < ROAM_PHRASE_N; ++i)
+                if (ROAM_PHRASE_CAT[i] == c)
+                    order.push_back(i);
+    return order;
+}
+
+std::string chatValue(const Item& it)
+{
+    if (!strcmp(it.key, "group"))
+        return ChatGroups[s_chatGroup].name;
+    int phrases[16], groups[4];
+    chatLayout(phrases, groups);
+    if (!strcmp(it.key, "name"))
+        return ROAM_PHRASE_CAT_NAMES[groups[s_chatGroup]];
+    const int p = phrases[s_chatGroup * 4 + atoi(it.key)];
+    return std::string(ROAM_PHRASES[p]) + "  (" + ROAM_PHRASE_CAT_NAMES[ROAM_PHRASE_CAT[p]] + ")";
+}
+
+void chatCycle(const Item& it, int delta)
+{
+    if (!strcmp(it.key, "group"))
+    {
+        s_chatGroup = (s_chatGroup + delta + 4) % 4;
+        return;
+    }
+    int phrases[16], groups[4];
+    chatLayout(phrases, groups);
+    if (!strcmp(it.key, "name"))
+        groups[s_chatGroup] = (groups[s_chatGroup] + delta + ROAM_PHRASE_CATS) % ROAM_PHRASE_CATS;
+    else
+    {
+        const std::vector<int>& order = chatOrder();
+        int& p = phrases[s_chatGroup * 4 + atoi(it.key)];
+        int at = 0;
+        while (at < int(order.size()) && order[size_t(at)] != p)
+            ++at;
+        p = order[size_t((at + delta + int(order.size())) % int(order.size()))];
+    }
+    chatStore(phrases, groups);
+}
+
 }
 
 void configure(const char* settingsPath, const char* gameFolder)
@@ -871,6 +1041,8 @@ void load()
                 else
                     v = "0";        // no .ini: free roam is off
             }
+            else if (it.store == Chat)
+                ;                   // shown from the hidden page's rows (chatValue)
             else if (it.store == Car)
             {
                 char value[16];
@@ -939,6 +1111,8 @@ bool save()
                 change.atDefault = setting && change.value == pf::defaultText(*setting);
                 changes.push_back(change);
             }
+            else if (it.store == Chat)
+                continue;
             else if (it.store == Car)
                 stance_menu_set(it.key, s_values[p][i].c_str());   // the car drawn with it at once
             else if (it.store == Extra)
@@ -965,7 +1139,12 @@ bool save()
             else
             {
                 if (!haveIni && !iniChanged)
+                {
                     splitLines(IniTemplate, &ini);
+                    // a first .ini for another of its rows (Show hidden races, GPS distance) leaves free roam off
+                    if (strcmp(it.key, "Enable"))
+                        iniSet(ini, FreeRoamSection, "Enable", "0");
+                }
                 iniSet(ini, FreeRoamSection, it.key, s_values[p][i]);
                 iniChanged = true;
             }
@@ -1052,6 +1231,9 @@ const char* groupTitle(int g)
 
 int itemCount(int g)
 {
+    // the Stance page's last row, Corolla stickers, only for a Corolla (stance_vita.c)
+    if (g == StancePage && !stance_driven_named("COROLLA"))
+        return Pages[g].count - 1;
     return Pages[g].count;
 }
 
@@ -1078,6 +1260,13 @@ bool itemIsText(int g, int i)
 {
     const Kind kind = item(g, i).kind;
     return kind == Text || kind == Secret;
+}
+
+// Social's Group row: a step shows another group in the rows under it, so the page's rows are set again
+bool itemRefreshesPage(int g, int i)
+{
+    const Item& it = item(g, i);
+    return it.store == Chat && !strcmp(it.key, "group");
 }
 
 bool itemIsHeading(int g, int i)
@@ -1126,6 +1315,8 @@ std::string itemValue(int g, int i)
     const std::string& v = s_values[g][i];
     if (it.kind == Heading)
         return "----------------";
+    if (it.store == Chat)
+        return chatValue(it);
     if (it.kind == Action)
         return s_lastAction == &it ? pf::cloud::status() : std::string("Press Cross");
     if (it.kind == Secret)
@@ -1168,6 +1359,11 @@ void cycle(int g, int i, int delta)
     const Item& it = item(g, i);
     if (it.kind != Choice)
         return;
+    if (it.store == Chat)
+    {
+        chatCycle(it, delta);
+        return;
+    }
     std::string& v = s_values[g][i];
     int o = optionIndex(it, v);
     o = o < 0 ? 0 : (o + delta + it.optionCount) % it.optionCount;
@@ -1206,8 +1402,20 @@ bool applyLive(int g, int i)
     const Item& it = item(g, i);
     // The stance's switch: stance_vita.c reads the .ini again at the next car it draws.
     static const char* const StanceKeys[] = { "Stance" };
+    // ...and our plate: plates_vita.c reads it again now (the car shown wears it, friends get it)
+    if (it.store == Ini && !strcmp(it.key, "Plate"))
+    {
+        plates_reload();
+        return true;
+    }
     if (it.store == Car)
         return true;        // (the page's car, drawn with it at once)
+    // ...and the Corolla's stickers: corolla_vita.c reads it as the next Corolla loads
+    if (it.store == Ini && !strcmp(it.key, "CorollaStickers"))
+    {
+        roam_host_opt_set(it.key, s_values[g][i].c_str());
+        return true;
+    }
     if (it.store == Ini)
     {
         for (const char* key : StanceKeys)

@@ -1,16 +1,20 @@
-// A mod's files from its archives, each written next to its final place (the Vita cannot create files deep in a
-// folder tree); a failure or cancel restores the game folder.
+// A mod's files from its archives, written next to their final place (the Vita cannot create deep files), and
+// the mods' Save builds; failures restore the game folder.
 
 #include "mods_download.h"
-#include "mods_registry.h"
+#include "mods_edit.h"
+#include "../mods/mod.h"
 #include "net.h"
 #include "unpack.h"
+#include <overlay_folder.h>
 #include <platform/log.h>
 #include <platform/sha256.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -61,6 +65,22 @@ bool matchFrom(const std::string& url, size_t u, const std::string& pattern, siz
         if (matchFrom(url, end, pattern, p + 1))
             return true;
     return false;
+}
+
+// The first zip without a problem, or null.
+const PlayerZip* usable(const std::vector<std::unique_ptr<PlayerZip>>& zips)
+{
+    for (const std::unique_ptr<PlayerZip>& zip : zips)
+        if (zip->problem().empty())
+            return zip.get();
+    return nullptr;
+}
+
+// Inside the player's mods/downloads, or a folder above it.
+bool touchesPlayerFolder(const std::string& relative)
+{
+    const std::string own = std::string(overlay::ModsFolder) + "/" + overlay::DownloadsFolder + "/", path = relative + "/";
+    return strncasecmp(own.c_str(), path.c_str(), std::min(own.size(), path.size())) == 0;
 }
 
 bool lowerHex(const std::string& text)
@@ -141,6 +161,11 @@ struct ModDownloads::Job
     const modreq::Setting* setting = nullptr;
     mods::Download download;
     int maxDepth = 0;                   // folder levels below the game folder
+    std::vector<std::vector<std::unique_ptr<PlayerZip>>> found;     // by archive, shown name first
+    std::vector<const PlayerZip*> zips;     // by archive, one of found; null: fetched
+    std::atomic<const PlayerZip*> source{ nullptr };    // the zip being read, for progress
+    std::function<bool(const std::string&, std::string*)> fault;
+    std::vector<PlayerZip> rejected;        // zips that are not the expected file
 
     std::atomic<bool> abort{ false };
     std::atomic<int> phase{ int(Phase::Download) };
@@ -151,11 +176,17 @@ struct ModDownloads::Job
     std::string error;                  // set before phase becomes Failed
     std::string detail;                 // for the log
 
-    std::vector<std::string> archives;  // one download file per archive
+    std::vector<std::string> archives;  // one download file of ours per archive
     std::vector<std::string> folders;   // made by the job, outermost first
     std::vector<std::string> parts;
     std::vector<std::string> placed;
     std::vector<std::string> backups;   // files the install replaced, kept as name.old until it ends
+    const mods::Mod* builder = nullptr; // Install::ModFolder's mod
+    bool applying = false;              // Save's build, no download
+    ModDownloads::Values values;
+    std::atomic<int> installPermille{ 0 };
+    std::mutex stepLock;
+    std::string step;                   // the build's text, under stepLock
 
 #ifdef __vita__
     SceUID thread = -1;
@@ -180,12 +211,31 @@ struct ModDownloads::Job
         return false;
     }
 
-    std::string target(const mods::FileLocation& file) const { return gameFolder + "/" + file.to; }
+    bool reach(const std::string& name)
+    {
+        std::string why;
+        if (fault && !fault(name, &why))
+            return fail(why);
+        return !abort.load();
+    }
+
+    bool fromZips() const
+    {
+        return std::all_of(zips.begin(), zips.end(), [](const PlayerZip* z) { return z != nullptr; });
+    }
+
+    std::string unpackRoot() const { return gameFolder + "/" + download.unpackTo; }
+    std::string target(const mods::FileLocation& file) const
+    {
+        return (builder ? unpackRoot() : gameFolder) + "/" + file.to;
+    }
 
     bool check()
     {
-        if (download.archives.empty())
+        if (download.archives.empty() || (builder && !unpack::safeName(download.unpackTo)))
             return fail("The mod's download is not set up correctly.");
+        if (builder && touchesPlayerFolder(download.unpackTo))
+            return fail("The mod's download is not set up correctly.", download.unpackTo);
         for (size_t i = 0; i < download.archives.size(); ++i)
         {
             const mods::Archive& a = download.archives[i];
@@ -200,7 +250,9 @@ struct ModDownloads::Job
                     return fail("Unsafe archive path: " + file.from);
                 if (!unpack::safeName(file.to))
                     return fail("Unsafe install path: " + file.to);
-                if (folderDepth(file.to) - 1 > maxDepth)
+                if (touchesPlayerFolder(builder ? download.unpackTo + "/" + file.to : file.to))
+                    return fail("Unsafe install path: " + file.to);
+                if (folderDepth(builder ? download.unpackTo + "/" + file.to : file.to) - 1 > maxDepth)
                     return fail("Install path too deep for the Vita: " + file.to);
             }
         }
@@ -257,6 +309,7 @@ struct ModDownloads::Job
         const mods::Archive& a = download.archives[index];
         const std::string file = a.fileName();
         const std::string& path = archives[index];
+        source = nullptr;
         current = int(index);
         uint64_t have = 0;
         if (fileSize(path, &have) && have > a.bytes)
@@ -304,15 +357,71 @@ struct ModDownloads::Job
         return true;
     }
 
+    bool checkZips()
+    {
+        for (size_t i = 0; i < zips.size(); ++i)
+        {
+            if (!zips[i])
+                continue;
+            const PlayerZip* good = nullptr;
+            current = int(i);
+            const uint64_t before = downloaded.load();
+            bool changed = false;
+            for (const std::unique_ptr<PlayerZip>& zip : found[i])
+            {
+                if (good || !zip->problem().empty())
+                    continue;
+                downloaded = before;
+                source = zip.get();
+                if (!reach("check " + zip->name()))
+                    return false;
+                std::string problem;
+                if (zip->verify(abort, &downloaded, &problem))
+                {
+                    good = zip.get();
+                    continue;
+                }
+                if (abort.load())
+                    return false;
+                changed = changed || problem == PlayerZip::Changed;
+                zip->reject(problem);
+                if (problem != PlayerZip::Changed)
+                    rejected.push_back(*zip);
+                pf::logInfo("mods: %s %s", shownZip(*zip).c_str(), problem.c_str());
+            }
+            if (!good)
+                return fail(shownZip(*found[i][0]) + " " + found[i][0]->problem() +
+                            (changed ? "" : " Switch the mod on again to download it."));
+            zips[i] = good;
+        }
+        return reach("checked");
+    }
+
+    static std::string shownZip(const PlayerZip& zip)
+    {
+        return zip.name() + " in " + overlay::ModsFolder + "/" + overlay::DownloadsFolder;
+    }
+
     bool fetch()
     {
         for (const mods::Archive& a : download.archives)
-            archives.push_back(gameFolder + "/mod-" + a.sha256.substr(0, 16) + ".download");
+        {
+            archives.push_back(builder ? unpackRoot() + "-" + a.sha256.substr(0, 16)
+                                       : gameFolder + "/mod-" + a.sha256.substr(0, 16));
+            archives.back() += ".download";
+            if (builder && !zips[archives.size() - 1])
+                makeFolders(archives.back());
+        }
+        if (fromZips())
+            return true;
+        phase = int(Phase::Download);
         bool netStarted = false;
         bool ok = true;
-        uint64_t before = 0;
+        uint64_t before = downloaded.load();
         for (size_t i = 0; ok && i < download.archives.size(); ++i)
         {
+            if (zips[i])
+                continue;
             ok = fetchOne(i, before, &netStarted);
             before += download.archives[i].bytes;
         }
@@ -336,26 +445,34 @@ struct ModDownloads::Job
         phase = int(Phase::Unpack);
         for (size_t i = 0; i < download.archives.size(); ++i)
         {
+            source = zips[i];
             current = int(i);
             std::vector<unpack::Entry> entries;
             for (const mods::FileLocation& file : download.archives[i].files)
             {
                 makeFolders(target(file));
-                parts.push_back(target(file) + ".part");
-                entries.push_back(unpack::Entry{ file.from, parts.back(), file.bytes });
+                parts.push_back(target(file) + (builder ? "" : ".part"));
+                entries.push_back(unpack::Entry{ file.from, parts.back(), file.bytes,
+                                                 zips[i] ? file.sha256 : std::string() });
             }
             std::string why;
-            if (!unpack::extract(archives[i], entries, abort, &unpacked, &why))
+            if (!reach("unpack " + download.archives[i].fileName()))
+                return false;
+            if (zips[i] && !zips[i]->extract(entries, abort, &unpacked, &why))
+                return fail(shownZip(*zips[i]) + " " + (zips[i]->changed() ? PlayerZip::Changed : "failed to unpack: " + why));
+            if (!zips[i] && !unpack::extract(archives[i], entries, abort, &unpacked, &why))
                 return fail(why, download.archives[i].fileName());
             if (abort.load())
                 return false;
         }
-        return true;
+        return reach("unpacked");
     }
 
     bool install()
     {
         phase = int(Phase::Install);
+        if (!reach("install"))
+            return false;
         for (const mods::Archive& a : download.archives)
             for (const mods::FileLocation& file : a.files)
             {
@@ -377,10 +494,46 @@ struct ModDownloads::Job
                 if (!fileSize(path, &bytes) || bytes != file.bytes)
                     return fail("Wrong size after installing " + file.to);
                 ++installed;
+                if (!reach("installed " + file.to))
+                    return false;
             }
         if (setting && !setting->requirementsMet(gameFolder))
             return fail("The installed files do not meet the mod's requirements.");
         return !abort.load();
+    }
+
+    void report(float f, const std::string& text)
+    {
+        installPermille = int(std::min(1.0f, std::max(0.0f, f)) * 1000.0f);
+        std::lock_guard<std::mutex> guard(stepLock);
+        step = text;
+    }
+
+    bool keep()
+    {
+        phase = int(Phase::Install);
+        if (!reach("install"))
+            return false;
+        report(1.0f, "Download complete");
+        if (fromZips())
+            report(1.0f, "Files ready");
+        return reach("installed");
+    }
+
+    void runApply()
+    {
+        phase = int(Phase::Install);
+        std::string why;
+        const ModDownloads::Report progress = [this](float f, const std::string& text) { report(f, text); };
+        if (builder->build(gameFolder, values, progress, abort, &why))
+            phase = int(Phase::Done);
+        else if (abort.load())
+            phase = int(Phase::Cancelled);
+        else
+        {
+            fail(why.empty() ? "The mod could not be installed." : why);
+            phase = int(Phase::Failed);
+        }
     }
 
     void removeArchives()
@@ -404,7 +557,11 @@ struct ModDownloads::Job
 
     void run()
     {
-        if (check() && fetch() && unpackFiles() && install())
+        if (applying)
+            return runApply();
+        const bool valid = check();
+        const bool ok = valid && checkZips() && fetch() && unpackFiles() && (builder ? keep() : install());
+        if (ok)
         {
             for (const std::string& path : backups)
                 remove((path + ".old").c_str());
@@ -412,6 +569,8 @@ struct ModDownloads::Job
             phase = int(Phase::Done);
             return;
         }
+        if (builder && valid)
+            overlay::removeTree(unpackRoot());
         undo();
         if (abort.load())
             phase = int(Phase::Cancelled);
@@ -438,23 +597,91 @@ ModDownloads::~ModDownloads()
     }
 }
 
+// The feature's mod, or its stand-in.
+const mods::Mod& ModDownloads::builder(int id) const
+{
+    const mods::SourceId source = mods::get(mods::Id(id)).source;
+    const mods::Mod* standIn = m_options.builder ? m_options.builder(source) : nullptr;
+    return standIn ? *standIn : mods::source(source);
+}
+
 bool ModDownloads::requirementsMet(int id)
 {
-    return mods::def(mods::get(mods::Id(id))).requirementsMet(m_options.gameFolder);
+    return builder(id).met(mods::get(mods::Id(id)), m_options.gameFolder, m_values);
+}
+
+std::string ModDownloads::savedValue(int id)
+{
+    for (const cfgui::ModView& view : mods::views(m_options.gameFolder))
+        if (view.id == id)
+            return view.kind == cfgui::ModKind::Bool ? (view.enabled ? "1" : "0") : view.value;
+    return std::string();
+}
+
+ModDownloads::Zips ModDownloads::findZips(int id) const
+{
+    const mods::Download& download = mods::source(mods::get(mods::Id(id)).source).download;
+    Zips zips;
+    for (size_t i = 0; i < download.archives.size(); ++i)
+    {
+        zips.push_back(PlayerZip::find(m_options.gameFolder, download, i));
+        for (const std::unique_ptr<PlayerZip>& zip : zips.back())
+            for (const PlayerZip& old : m_rejected)
+                if (zip->same(old))
+                    zip->reject(old.problem());
+    }
+    return zips;
+}
+
+cfgui::ModFiles::Offer ModDownloads::offer(int id)
+{
+    Offer offer;
+    const mods::Download& download = mods::source(mods::get(mods::Id(id)).source).download;
+    m_zips = findZips(id);
+    m_offered = id;
+    offer.folder = PlayerZip::shownFolder(m_options.gameFolder);
+    offer.space = download.spaceNeeded();
+    std::string found, missing;
+    bool accepted = true;
+    for (size_t i = 0; i < m_zips.size(); ++i)
+    {
+        const PlayerZip* zip = usable(m_zips[i]);
+        std::string& names = zip ? found : missing;
+        names += (names.empty() ? "" : " and ") + (zip ? zip->name() : download.archives[i].fileName());
+        accepted = accepted && PlayerZip::accepts(download.archives[i]);
+        offer.space -= zip ? download.archives[i].bytes : 0;
+        if (!zip && !m_zips[i].empty() && offer.problem.empty())
+            offer.problem = m_zips[i][0]->name() + " in " + offer.folder + " " + m_zips[i][0]->problem();
+    }
+    offer.fromZip = missing.empty() && !found.empty();
+    offer.zip = !accepted ? std::string() : offer.fromZip ? found : missing;
+    return offer;
 }
 
 bool ModDownloads::start(int id, std::string* error)
 {
-    const mods::Mod& mod = mods::get(mods::Id(id));
-    const mods::Source& source = mods::source(mod.source);
+    const mods::Feature& feature = mods::get(mods::Id(id));
+    const mods::Mod& source = mods::source(feature.source);
     if (m_job || !source.downloadable())
     {
         *error = "The files for this mod cannot be downloaded.";
         return false;
     }
+    const mods::Mod* build = source.install == mods::Install::ModFolder ? &builder(id) : nullptr;
     if (m_options.lock)
         m_options.lock->take();
-    const uint64_t needed = source.download.spaceNeeded();
+    if (build && !build->ready(m_options.gameFolder, m_values, error))
+    {
+        pf::logError("mods: %s: %s", source.mod, error->c_str());
+        if (m_options.lock)
+            m_options.lock->release();
+        return false;
+    }
+    Zips zips = m_offered == id ? std::move(m_zips) : findZips(id);
+    m_offered = -1;
+    uint64_t needed = source.download.spaceNeeded();
+    for (size_t i = 0; i < zips.size(); ++i)
+        needed -= usable(zips[i]) ? source.download.archives[i].bytes : 0;
     uint64_t free = 0;
     if (m_options.freeSpace && m_options.freeSpace(m_options.gameFolder, &free) && free < needed)
     {
@@ -470,21 +697,86 @@ bool ModDownloads::start(int id, std::string* error)
     m_job->caFile = m_options.caFile;
     m_job->plainHttp = m_options.plainHttp;
     m_job->name = source.mod;
-    m_job->setting = &mods::def(mod);
+    m_job->setting = &mods::def(feature);
     m_job->download = source.download;
+    m_job->builder = build;
+    m_job->values = m_values;
     m_job->maxDepth = m_options.maxFolderDepth - folderDepth(m_options.gameFolder);
-    m_shown = 0.0f;
-    for (const mods::Archive& a : source.download.archives)
-        pf::logInfo("mods: fetching the files for %s from %s (%llu bytes)", source.mod, a.url.c_str(),
-                    (unsigned long long)a.bytes);
-#ifdef __vita__
-    m_job->thread = sceKernelCreateThread("mods_download", Job::entry, 0x10000100, 512 * 1024, 0, 0, nullptr);
-    if (m_job->thread < 0 || sceKernelStartThread(m_job->thread, sizeof(Job*), &m_job->self) < 0)
+    m_job->found = std::move(zips);
+    for (const auto& candidates : m_job->found)
+        m_job->zips.push_back(usable(candidates));
+    m_job->fault = m_options.fault;
+    for (size_t i = 0; i < m_job->zips.size(); ++i)
     {
-        pf::logError("mods: the download thread did not start (0x%08x)", unsigned(m_job->thread));
-        if (m_job->thread >= 0)
-            sceKernelDeleteThread(m_job->thread);
-        delete m_job;
+        const mods::Archive& a = source.download.archives[i];
+        if (m_job->zips[i] && !m_job->source.load())
+            m_job->source = m_job->zips[i];
+        if (m_job->zips[i])
+            m_job->phase = int(Phase::Check);
+        pf::logInfo("mods: %s the files for %s from %s%s (%llu bytes)", m_job->zips[i] ? "unpacking" : "fetching", source.mod,
+                    m_job->zips[i] ? "the player's " : "",
+                    m_job->zips[i] ? m_job->zips[i]->name().c_str() : a.url.c_str(), (unsigned long long)a.bytes);
+    }
+    return launch(m_job, error);
+}
+
+int ModDownloads::saveJob()
+{
+    for (int id = 0; id < mods::Count; ++id)
+    {
+        const mods::Mod& mod = builder(id);
+        if (mod.install == mods::Install::ModFolder && mod.changed(m_options.gameFolder, m_values))
+            return id;
+    }
+    return -1;
+}
+
+bool ModDownloads::startSave(int id, std::string* error)
+{
+    const mods::Feature& feature = mods::get(mods::Id(id));
+    const mods::Mod& source = mods::source(feature.source);
+    const mods::Mod& build = builder(id);
+    if (m_job || build.install != mods::Install::ModFolder)
+    {
+        *error = "This mod cannot be installed by this build.";
+        return false;
+    }
+    if (m_options.lock)
+        m_options.lock->take();
+    const uint64_t needed = build.buildBytes(m_options.gameFolder, m_values);
+    uint64_t free = 0;
+    if (needed && m_options.freeSpace && m_options.freeSpace(m_options.gameFolder, &free) && free < needed)
+    {
+        *error = "Not enough free space: " + wholeMegabytes(needed) + " needed, " + std::to_string(free / Megabyte) +
+                 " MB free.";
+        pf::logError("mods: %s: %s", source.mod, error->c_str());
+        if (m_options.lock)
+            m_options.lock->release();
+        return false;
+    }
+    m_job = new Job;
+    m_job->gameFolder = m_options.gameFolder;
+    m_job->name = source.mod;
+    m_job->setting = &mods::def(feature);
+    m_job->download = source.download;
+    m_job->builder = &build;
+    m_job->applying = true;
+    m_job->values = m_values;
+    pf::logInfo("mods: installing %s", source.mod);
+    return launch(m_job, error);
+}
+
+bool ModDownloads::launch(Job* job, std::string* error)
+{
+    m_shown = 0.0f;
+#ifdef __vita__
+    job->thread = sceKernelCreateThread("mods_download", Job::entry, 0x10000100, 512 * 1024, 0, 0, nullptr);
+    if (job->thread < 0 || sceKernelStartThread(job->thread, sizeof(Job*), &job->self) < 0)
+    {
+        pf::logError("mods: the download thread did not start (0x%08x)", unsigned(job->thread));
+        if (job->thread >= 0)
+            sceKernelDeleteThread(job->thread);
+        delete job;
         m_job = nullptr;
         if (m_options.lock)
             m_options.lock->release();
@@ -492,7 +784,8 @@ bool ModDownloads::start(int id, std::string* error)
         return false;
     }
 #else
-    m_job->thread = std::thread([job = m_job] { job->run(); });
+    (void)error;
+    job->thread = std::thread([job] { job->run(); });
 #endif
     return true;
 }
@@ -508,24 +801,42 @@ cfgui::ModFiles::Progress ModDownloads::progress()
     p.downloaded = std::min(job.downloaded.load(), p.total);
     const size_t current = size_t(job.current.load());
     if (current < job.download.archives.size())
-        p.file = job.download.archives[current].fileName();
+    {
+        const PlayerZip* zip = job.source.load();
+        p.file = zip ? zip->name() : job.download.archives[current].fileName();
+    }
     const uint64_t unpackBytes = job.download.installedBytes();
     const size_t files = job.download.fileCount();
+    const float unpackShare = job.builder ? 0.2f : 0.4f;
     float fraction = 0.0f;
     switch (p.phase)
     {
+    case Phase::Check:
     case Phase::Download:
         fraction = p.total ? 0.5f * float(double(p.downloaded) / double(p.total)) : 0.0f;
         break;
     case Phase::Unpack:
-        fraction = 0.5f + (unpackBytes ? 0.4f * float(double(std::min(job.unpacked.load(), unpackBytes)) /
-                                                      double(unpackBytes)) : 0.0f);
+        fraction = 0.5f + (unpackBytes ? unpackShare * float(double(std::min(job.unpacked.load(), unpackBytes)) /
+                                                             double(unpackBytes)) : 0.0f);
         break;
     case Phase::Install:
-        fraction = 0.9f + (files ? 0.1f * float(job.installed.load()) / float(files) : 0.0f);
+        if (job.builder)
+        {
+            fraction = (job.applying ? 0.0f : 0.7f) + (job.applying ? 1.0f : 0.3f) *
+                       float(job.installPermille.load()) / 1000.0f;
+            std::lock_guard<std::mutex> guard(m_job->stepLock);
+            p.step = job.step;
+        }
+        else
+            fraction = 0.9f + (files ? 0.1f * float(job.installed.load()) / float(files) : 0.0f);
         break;
     case Phase::Done:
         fraction = 1.0f;
+        if (job.builder)
+        {
+            std::lock_guard<std::mutex> guard(m_job->stepLock);
+            p.step = job.step;
+        }
         break;
     case Phase::Failed:
         p.error = job.error;
@@ -557,12 +868,16 @@ void ModDownloads::finish()
     m_job->thread.join();
 #endif
     const Phase phase = Phase(m_job->phase.load());
-    if (phase == Phase::Done)
+    const char* what = m_job->applying ? "installing" : m_job->fromZips() ? "unpacking the files for" : "fetching the files for";
+    if (phase == Phase::Done && m_job->applying)
+        pf::logInfo("mods: %s is installed as chosen", m_job->name.c_str());
+    else if (phase == Phase::Done)
         pf::logInfo("mods: the files for %s are installed", m_job->name.c_str());
     else if (phase == Phase::Cancelled)
-        pf::logInfo("mods: fetching the files for %s was cancelled", m_job->name.c_str());
+        pf::logInfo("mods: %s %s was cancelled", what, m_job->name.c_str());
     else
-        pf::logError("mods: fetching the files for %s failed: %s", m_job->name.c_str(), m_job->detail.c_str());
+        pf::logError("mods: %s %s failed: %s", what, m_job->name.c_str(), m_job->detail.c_str());
+    m_rejected.insert(m_rejected.end(), m_job->rejected.begin(), m_job->rejected.end());
     delete m_job;
     m_job = nullptr;
     if (m_options.lock)

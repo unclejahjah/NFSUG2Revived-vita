@@ -93,7 +93,7 @@ static const Chord s_chords[] =
 {
     { Triangle,  0, -1, true,  false, -1 }, // text entry
     { DpadUp,    0, -1, false, true,  -1 }, // Vita Settings
-    // free roam's quick chat (scripts/NFSU2FreeRoam.ini Say1 to Say6)
+    // free roam's quick chat on Select's chords: slots 1-6 of QuickChatPhrases (scripts/NFSU2FreeRoam.ini)
     { DpadDown,  0, -1, false, false, 0 },
     { DpadLeft,  0, -1, false, false, 1 },
     { DpadRight, 0, -1, false, false, 2 },
@@ -140,6 +140,19 @@ static std::atomic<uint64_t> s_chatHeldSince{0};
 static std::atomic<bool> s_chatCloseWanted{false};
 static std::atomic<uint32_t> s_polls{0};
 
+static std::atomic<int> s_chatGroup{-1};
+static std::atomic<bool> s_chatPicker{false};
+
+int quickChatGroup()
+{
+    return s_chatGroup.load(std::memory_order_relaxed);
+}
+
+void setQuickChatPicker(bool on)
+{
+    s_chatPicker.store(on, std::memory_order_relaxed);
+}
+
 void closeQuickChat()
 {
     s_chatCloseWanted.store(true, std::memory_order_relaxed);
@@ -150,6 +163,24 @@ static std::atomic<uint32_t> s_holdInputs{0};
 void setHoldInputs(uint32_t inputs)
 {
     s_holdInputs.store(inputs, std::memory_order_relaxed);
+}
+
+// shared_binds: per second slot, valid (bit 31), the input (bits 0-4), the button's own action Hold (bit 5), the
+// second action Hold (bit 6)
+static std::atomic<uint32_t> s_shared[SharedMax];
+
+void setSharedInputs(const SharedInput* list, int count)
+{
+    uint32_t packed[SharedMax] = {};
+    for (int i = 0; i < count; ++i)
+    {
+        const SharedInput& in = list[i];
+        if (in.slot < 0 || in.slot >= SharedMax || in.input < 0 || in.input >= InputCount)
+            continue;
+        packed[in.slot] = 0x80000000u | uint32_t(in.input) | (in.firstHold ? 0x20u : 0u) | (in.secondHold ? 0x40u : 0u);
+    }
+    for (int k = 0; k < SharedMax; ++k)
+        s_shared[k].store(packed[k], std::memory_order_relaxed);
 }
 
 // quick_chat_mode: toggle (the default, Jah 2026-12-01) or hold
@@ -289,8 +320,9 @@ int takeShowoffPresses()
 }
 
 static std::atomic<bool> s_hornHeld{false};
-// the HORN touch button's zone, panel pixels (960 x 544): a little larger than the red disc drawn (middle 937, 318, 34 across)
-static const float HornTouchX0 = 896.0f, HornTouchY0 = 290.0f, HornTouchY1 = 350.0f;
+// the HORN touch button's zone, panel pixels (960 x 544): a little larger than the horn drawn (middle 929, 340, about 41
+// across; Jah 2026-12-02: moved closer to the N2O meter from 937, 318)
+static const float HornTouchX0 = 890.0f, HornTouchY0 = 312.0f, HornTouchY1 = 368.0f;
 static std::atomic<uint64_t> s_hornLiveUs{0};
 
 void setHornLive(uint64_t nowUs)
@@ -333,6 +365,35 @@ void quickChatSlots(Input slots[7])
         if (int(input) != button && n < 6)
             slots[n++] = input;
     slots[6] = button == Triangle ? Friend[1] : Friend[0];
+}
+
+void quickChatKeys(QuickChatKeys* keys)
+{
+    const int button = quickChatButton();
+    const bool onPad = button == DpadUp || button == DpadRight || button == DpadDown || button == DpadLeft;
+    static const Input Pad[4] = { DpadUp, DpadRight, DpadDown, DpadLeft };
+    static const Input Face[4] = { Triangle, Circle, Cross, Square };
+    memcpy(keys->dir, onPad ? Face : Pad, sizeof(Pad));
+    if (onPad)
+    {
+        keys->addFriend = R;
+        keys->back = L;
+        return;
+    }
+    static const Input Friend[] = { Square, Triangle, Cross, R };
+    static const Input Back[] = { Circle, Cross, L };
+    for (Input input : Friend)
+        if (int(input) != button)
+        {
+            keys->addFriend = input;
+            break;
+        }
+    for (Input input : Back)
+        if (int(input) != button && input != keys->addFriend)
+        {
+            keys->back = input;
+            break;
+        }
 }
 
 // A flick past FlickOn moves the hat; re-arms under FlickOff.
@@ -862,11 +923,15 @@ Mapper::Mapper()
     ,   m_chatUsed(false)
     ,   m_chatSwallow(0)
     ,   m_chatOpen(false)
+    ,   m_chatGroup(-1)
     ,   m_chatPulseEndUs(0)
     ,   m_actHeldUs{}
     ,   m_steer(0.0f)
     ,   m_steerUs(0)
     ,   m_hold{ {}, {}, {}, {}, {} }
+    ,   m_shared{}
+    ,   m_sharedHatEndUs{}
+    ,   m_sharedHatPoll{}
     ,   m_lobbyDownFired(false)
     ,   m_flickArmed{ false, false }
     ,   m_shiftEndUs{ { 0, 0 }, { 0, 0 } }
@@ -1033,7 +1098,7 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         if (chord->settings)
             state.openSettings = true;
         if (chord->say >= 0)
-            state.sayChord = chord->say;
+            state.sayChord = chord->say == 6 ? QuickChatAddFriend : chord->say;   // (Select's chords: slots 1-6)
         if (chord->input == L)
             s_showoffPresses.fetch_add(1, std::memory_order_relaxed);
     }
@@ -1069,19 +1134,47 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         }
         if (nowUs < m_chatPulseEndUs && !(inputs & key))
             chatPulse = key;
+        if (pressed & key)
+            m_chatGroup = -1;
         if (m_chatOpen)
         {
-            Input slots[7];
-            quickChatSlots(slots);
-            for (int i = 0; i < 7; ++i)
-                if (slots[i] != Input(chatButton) && (pressed & bit(slots[i])) && state.sayChord < 0)
+            // the four groups on dir[], then the open group's four phrases on the same keys (Jah 2026-12-04); in
+            // "Message who?" a direction picks the name shown on it
+            QuickChatKeys k;
+            quickChatKeys(&k);
+            const bool picker = s_chatPicker.load(std::memory_order_relaxed);
+            for (int d = 0; d < 4; ++d)
+            {
+                if (int(k.dir[d]) == chatButton || !(pressed & bit(k.dir[d])) || state.sayChord >= 0)
+                    continue;
+                m_chatUsed = true;
+                m_chatSwallow |= bit(k.dir[d]);
+                if (picker)
+                    state.sayChord = QuickChatPickName + d;
+                else if (m_chatGroup < 0)
+                    m_chatGroup = d;
+                else
                 {
-                    state.sayChord = i;
-                    m_chatUsed = true;
-                    m_chatSwallow |= bit(slots[i]);
+                    state.sayChord = m_chatGroup * 4 + d;
+                    m_chatGroup = -1;
                     if (!holdMode)
                         m_chatOpen = false;
                 }
+            }
+            if (!picker && m_chatGroup < 0 && int(k.addFriend) != chatButton && (pressed & bit(k.addFriend))
+                && state.sayChord < 0)
+            {
+                state.sayChord = QuickChatAddFriend;
+                m_chatUsed = true;
+                m_chatSwallow |= bit(k.addFriend);
+                if (!holdMode)
+                    m_chatOpen = false;
+            }
+            if (m_chatGroup >= 0 && int(k.back) != chatButton && (pressed & bit(k.back)))
+            {
+                m_chatGroup = -1;
+                m_chatSwallow |= bit(k.back);
+            }
             if (pressed & bit(Select))
             {
                 state.chatText = true;
@@ -1092,6 +1185,9 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
     }
     else
         m_chatOpen = false;                     // (not in free roam now, or quick chat on Select's chords)
+    if (!m_chatOpen)
+        m_chatGroup = -1;
+    s_chatGroup.store(m_chatGroup, std::memory_order_relaxed);
     // (what the HUD shows: the menu while it is open; Select's chords while Select is held)
     const bool chatHeld = (chatButton >= 0 && m_chatOpen) || (chatButton == -1 && select);
     if (!chatHeld)
@@ -1205,8 +1301,72 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         if (nowUs - m_actHeldUs[i] < HoldUs)
             actHidden |= key;
     }
-    const uint32_t normal = (inputs & ~m_chorded & ~chatHidden & ~m_chatSwallow & ~hornHidden & ~driftHidden & ~lobbyHidden & ~actHidden) |
-                            chatPulse | holdPulse;
+    // shared_binds (Jah 2026-12-02): a button with two of the game's actions, one set to Press, the other to Hold.
+    // While driving it never reaches the game as itself: a tap (let go before HoldUs) sends the Press one for
+    // s_tapUs and two of the game's reads, held past HoldUs it sends the Hold one until let go. The button's own
+    // action is sent as the button, the second one as its hat direction (the race map's entry for it).
+    uint32_t sharedHidden = 0, sharedOn = 0;
+    bool hatOn[SharedMax] = {};
+    {
+        const uint32_t polls = s_polls.load(std::memory_order_relaxed);
+        for (int k = 0; k < SharedMax; ++k)
+        {
+            const uint32_t v = s_shared[k].load(std::memory_order_relaxed);
+            Hold& h = m_shared[k];
+            if (!driving || !(v & 0x80000000u) || (m_chorded & bit(Input(v & 0x1fu))))
+            {
+                h = {};
+                m_sharedHatEndUs[k] = 0;
+                continue;
+            }
+            const uint32_t key = bit(Input(v & 0x1fu));
+            const bool firstHold = (v & 0x20u) != 0, secondHold = (v & 0x40u) != 0;
+            sharedHidden |= key;
+            if (pressed & key)
+                h = { nowUs ? nowUs : 1, false, h.pulseEndUs, h.pulsePoll };
+            if (inputs & key)
+            {
+                if (h.sinceUs && !h.fired && nowUs - h.sinceUs >= HoldUs)
+                    h.fired = true;
+                if (h.fired)
+                {
+                    if (firstHold)
+                        sharedOn |= key;
+                    if (secondHold)
+                        hatOn[k] = true;
+                }
+            }
+            else
+            {
+                if (h.sinceUs && !h.fired)
+                {
+                    // a tap: the Press one(s)
+                    if (!firstHold)
+                    {
+                        h.pulseEndUs = nowUs + s_tapUs;
+                        h.pulsePoll = polls;
+                    }
+                    if (!secondHold)
+                    {
+                        m_sharedHatEndUs[k] = nowUs + s_tapUs;
+                        m_sharedHatPoll[k] = polls;
+                    }
+                }
+                h.sinceUs = 0;
+                h.fired = false;
+            }
+            if (h.pulseEndUs && (nowUs < h.pulseEndUs || polls - h.pulsePoll < 2))
+                sharedOn |= key;
+            else
+                h.pulseEndUs = 0;
+            if (m_sharedHatEndUs[k] && (nowUs < m_sharedHatEndUs[k] || polls - m_sharedHatPoll[k] < 2))
+                hatOn[k] = true;
+            else
+                m_sharedHatEndUs[k] = 0;
+        }
+    }
+    const uint32_t normal = (inputs & ~m_chorded & ~chatHidden & ~m_chatSwallow & ~hornHidden & ~driftHidden & ~lobbyHidden & ~actHidden &
+                             ~sharedHidden) | chatPulse | holdPulse | sharedOn;
     // steering=digital: the left stick is left, centre or right, and its X axis ramps to full lock and back as a
     // keyboard's steering does (the D-pad is not involved).
     const bool digital = digitalSteering();
@@ -1301,6 +1461,10 @@ State Mapper::update(const PadSample& pad, uint64_t nowUs)
         }
         state.pov[HatLeftStick + side] = hatAngle(nowUs < m_shiftEndUs[side][0], nowUs < m_shiftEndUs[side][1], false, false);
     }
+    // shared_binds' second actions: hat 0's directions in the race map's order (down, up, left, right; as the
+    // flicks' hats: ShiftDown at +0, ShiftUp at +1)
+    if (hatOn[0] || hatOn[1] || hatOn[2] || hatOn[3])
+        state.pov[0] = hatAngle(hatOn[1], hatOn[0], hatOn[2], hatOn[3]);
     return state;
 }
 

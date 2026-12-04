@@ -103,13 +103,22 @@ void showoff_car(CPU *c, int k, uint32_t car, uint8_t open);
     ((void)(c), (void)(k), (void)(car), (void)(peer), (void)(e), (void)(f), (void)(n), (void)(d))
 /* no license plates of our own here: the companion sends none, and friends' cars wear the game's (plates.c needs the
  * port's overrides of the cars' drawing) */
+#ifdef ROAM_VITA_PLATES
+const char *roam_host_plate_mine(void);   /* the Vita port: plates_vita.c (the .ini's Plate) */
+#define rh_plate_mine()  roam_host_plate_mine()
+void plates_friend(int k, uint32_t car, const char *text);   /* plates_vita.c: friends' cars wear theirs */
+void plates_forget(void);
+#define rh_plate_car(k, car, text) plates_friend((k), (car), (text))
+#define rh_plates_forget() plates_forget()
+#else
 #define rh_plate_mine()  ""
 #define rh_plate_car(k, car, text) ((void)(k), (void)(car), (void)(text))
 #define rh_plates_forget() ((void)0)
+#endif
 #ifdef ROAM_VITA_SHOWOFF
 /* the Vita port: stance_vita.c (yours from the .ini's Stance rows, friends' from their car records) */
-int  stance_wire_mine(int16_t v[5]);
-void stance_wire_car(int k, uint32_t car, int has, const int16_t v[5]);
+int  stance_wire_mine(int16_t v[7]);
+void stance_wire_car(int k, uint32_t car, int has, const int16_t v[7]);
 void stance_forget(void);
 #define rh_stance_mine(v) stance_wire_mine(v)
 #define rh_stance_car(k, car, has, v) stance_wire_car((k), (car), (has), (v))
@@ -117,8 +126,12 @@ void stance_forget(void);
 /* stance_vita.c: our car's hood off (the Car Shop page's Hood row) */
 int  nohood_wire_mine(void);
 #define rh_nohood_mine() nohood_wire_mine()
+/* ... and its wing off (the Wing row) */
+int  nowing_wire_mine(void);
+#define rh_nowing_mine() nowing_wire_mine()
 #else
 #define rh_nohood_mine() 0
+#define rh_nowing_mine() 0
 #define rh_stance_mine(v) ((void)(v), 0)
 #define rh_stance_car(k, car, has, v) ((void)(k), (void)(car), (void)(has), (void)(v))
 #define rh_stance_forget() ((void)0)
@@ -126,8 +139,9 @@ int  nohood_wire_mine(void);
 /* the game's "No Profile" in English only (the port also knows the other
  * languages' names from the game's text, language.c) */
 #define rh_no_profile(name) (!strcasecmp((name), "No Profile"))
-/* no trips to the race tracks' maps here (travel.c): always the city */
-#define rh_travel_room() 0u
+/* the race tracks' maps (travel_vita.c, the phone's Tracks): the spot's room key, 0 the city */
+uint32_t travel_room(void);
+#define rh_travel_room() travel_room()
 #ifdef ROAM_VITA_DRIFT
 /* the Vita port: drift.c (the drift button, drift_button in the cfg), and so drift battles */
 int  drift_kept_tuning(uint8_t *out);

@@ -2,6 +2,7 @@
 
 #include "mods_edit.h"
 #include "mods_hook.h"
+#include <overlay.h>
 #define MINI_CASE_SENSITIVE
 #include "mini/ini.h"
 #include <platform/cfgfile.h>
@@ -108,11 +109,11 @@ std::string formatValue(double value)
     return text;
 }
 
-const Mod* modOf(const Source& src, const IniKey& key)
+const Feature* modOf(const Mod& src, const IniKey& key)
 {
     for (int i = 0; i < Count; ++i)
     {
-        const Mod& mod = get(Id(i));
+        const Feature& mod = get(Id(i));
         if (&source(mod.source) == &src && !strcmp(def(mod).section, key.section) && !strcmp(def(mod).key, key.key))
             return &mod;
     }
@@ -132,19 +133,19 @@ cfgui::ModKind kindOf(modreq::Kind kind)
 
 }
 
-std::string vanillaValue(const Mod& mod)
+std::string vanillaValue(const Feature& mod)
 {
     return def(mod).vanilla;
 }
 
-bool writeFresh(const Source& src, const std::string& file, const char* section, const char* key,
+bool writeFresh(const Mod& src, const std::string& file, const char* section, const char* key,
                 const std::string& value)
 {
     std::vector<ini::Line> lines;
     for (const IniKey& k : src.keys)
     {
         const bool chosen = section && !strcmp(k.section, section) && !strcmp(k.key, key);
-        const Mod* mod = modOf(src, k);
+        const Feature* mod = modOf(src, k);
         const std::string v = chosen ? value : mod ? vanillaValue(*mod) : std::string(k.def);
         if (!v.empty())
             lines.push_back(ini::Line{ k.section, k.key, v, mod ? mod->comment : nullptr });
@@ -158,10 +159,11 @@ std::vector<cfgui::ModView> views(const std::string& gameFolder)
     std::vector<cfgui::ModView> result;
     for (int s = 0; s < SourceCount; ++s)
     {
-        const Source& src = source(SourceId(s));
+        const Mod& src = source(SourceId(s));
+        if (src.packaged)
+            continue;
         const std::string file = pathIn(gameFolder, src.iniPath);
-        std::string text;
-        const pf::cfgfile::FileState fileState = pf::cfgfile::readText(file.c_str(), &text);
+        const pf::cfgfile::FileState fileState = src.settingsFile(gameFolder);
         const bool found = fileState == pf::cfgfile::FileState::Readable;
         for (const IniKey& key : src.keys)
         {
@@ -174,7 +176,7 @@ std::vector<cfgui::ModView> views(const std::string& gameFolder)
             int feature = -1;
             for (int i = 0; i < Count; ++i)
             {
-                const Mod& mod = get(Id(i));
+                const Feature& mod = get(Id(i));
                 if (&source(mod.source) == &src && !strcmp(def(mod).section, key.section) &&
                     !strcmp(def(mod).key, key.key))
                     feature = i;
@@ -185,10 +187,15 @@ std::vector<cfgui::ModView> views(const std::string& gameFolder)
                 view.name = std::string(key.section) + ": " + key.key;
                 view.value = found && ini::get(file, key.section, key.key, &value) ? value : key.def;
                 view.supported = false;
+                if (key.unavailable)
+                {
+                    view.unsupportedLabel = "(not available on the Vita)";
+                    view.details.push_back(std::string("Not available on the Vita: ") + key.unavailable + ".");
+                }
                 result.push_back(view);
                 continue;
             }
-            const Mod& mod = get(Id(feature));
+            const Feature& mod = get(Id(feature));
             const modreq::Setting& setting = def(mod);
             const State s = state(mod, gameFolder);
             view.id = feature;
@@ -202,21 +209,27 @@ std::vector<cfgui::ModView> views(const std::string& gameFolder)
             view.reset = vanillaValue(mod);
             view.vanilla = vanillaValue(mod);
             view.vanillaChoice = view.vanilla.empty();
+            view.own = mod.own != nullptr;
             if (s.keyFound)
                 view.value = formatValue(view.kind == cfgui::ModKind::Bool ? s.value != 0 : s.value);
             else
                 view.value = view.vanilla;
-            view.enabled = s.keyFound ? s.on : view.vanilla != "0" && !view.vanilla.empty();
+            // A launcher-only switch's requirement is for switching it on; its saved state is the game's
+            view.enabled = (s.keyFound ? s.on : view.vanilla != "0" && !view.vanilla.empty()) && (s.met || mod.own);
             if (!s.met)
                 view.requirements = s.requirements;
             if (src.downloadable() && !setting.requirementsString(gameFolder).empty())
             {
                 const Download& d = src.download;
                 view.downloadName = (d.name.empty() ? std::string(src.mod) : d.name) +
+                                    (d.version.empty() ? std::string() : " " + d.version) +
                                     (d.author.empty() ? std::string() : " by " + d.author);
                 view.downloadFrom = d.from;
                 view.downloadSpace = d.spaceNeeded();
             }
+            const std::string notice = src.notice(mod, gameFolder);
+            if (!notice.empty())
+                view.details.push_back(notice);
             view.details.push_back(mod.description);
             if (mod.note)
                 view.details.push_back(mod.note);
@@ -226,9 +239,11 @@ std::vector<cfgui::ModView> views(const std::string& gameFolder)
     return result;
 }
 
-bool save(const Mod& mod, const std::string& gameFolder, const std::string& value)
+bool save(const Feature& mod, const std::string& gameFolder, const std::string& value)
 {
-    const Source& src = source(mod.source);
+    if (mod.own)
+        return true;    // Save's build wrote it
+    const Mod& src = source(mod.source);
     const std::string file = pathIn(gameFolder, src.iniPath);
     const State s = state(mod, gameFolder);
     const bool found = s.iniFound && !s.unreadable;
@@ -244,12 +259,13 @@ bool save(const Mod& mod, const std::string& gameFolder, const std::string& valu
         pf::logError("mods: writing %s failed", file.c_str());
         return false;
     }
+    overlay::restamp(file);
     pf::logInfo("mods: %s %s %s = %s in %s%s", src.mod, def(mod).name, def(mod).key,
                 value.empty() ? "(removed: vanilla)" : value.c_str(), file.c_str(), found ? "" : " (created, vanilla)");
     return true;
 }
 
-bool save(const Mod& mod, const std::string& gameFolder, bool on)
+bool save(const Feature& mod, const std::string& gameFolder, bool on)
 {
     return save(mod, gameFolder, std::string(on ? "1" : "0"));
 }

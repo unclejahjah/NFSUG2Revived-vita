@@ -474,8 +474,8 @@ typedef struct {
     uint32_t h_orig;                          /* a car of our own: its first ride (an opponent's copy) */
     int      have_orig, activated;
     uint32_t cfg_gen;  int pending_cfg;       /* the record the car shows / one waiting */
-    int      stance; int16_t stance_v[5];     /* the car's stance, as its record has it (RC_EXT_STANCE; 0: none) ... */
-    int      stance_new; int16_t stance_vnew[5];   /* ... the record being loaded's, the car's once it is on */
+    int      stance; int16_t stance_v[7];     /* the car's stance, as its record has it (RC_EXT_STANCE; 0: none) ... */
+    int      stance_new; int16_t stance_vnew[7];   /* ... the record being loaded's, the car's once it is on */
     uint32_t look;                            /* hash of the record the car shows (0: none) */
     /* the crash damage of the friend's car (its DENTS, rc_peer dents_*: damage_peers makes it on the car), as of the
      * peer's dents_gen dmg_gen (of the peer at index dmg_idx: co-op moves a slot to player 2's session's peer) */
@@ -798,19 +798,23 @@ static int car_cfg(uint32_t car, int mine, uint8_t *out, int cap, char *tname){
     cfg_rating(car, &c);                             /* the car as the game rates it (the others' games cannot: RC_EXT_RATING) */
     int horn = mine ? rh_horn_mine() : -1;           /* the horn the others hear from this car */
     if (horn >= 0){ c.has_horn = 1; c.horn = (uint8_t)horn; }
-    int16_t st[5];                                   /* the stance the others see this car with (stance.c) */
+    int16_t st[7] = {0};                             /* the stance the others see this car with (stance.c) */
     if (mine && rh_stance_mine(st)){
         c.has_stance = 1; c.stance_fc = (uint8_t)st[0]; c.stance_rc = (uint8_t)st[1];
         c.stance_fo = st[2]; c.stance_ro = st[3]; c.stance_tw = (uint8_t)st[4];
+        c.stance_rh = (int8_t)(st[5] / 2);           /* the ride heights, front and rear, 2 mm units (the record's 8th and */
+        c.stance_rhr = (int8_t)(st[6] / 2);          /* 9th bytes) */
     }
     /* our car with its hood off (stance_vita.c): its hood's slots (9 HOOD, 0x19 HOOD_UNDER, 0x34 DECAL_HOOD) left out,
      * so every game on the server (the PC plugin, the browser, the Vita) builds it with none, as it does any slot a
      * record does not name */
     int nohood = mine && rh_nohood_mine();
+    int nowing = mine && rh_nowing_mine();           /* its wing off: slot 0xC (SPOILER) left out the same way */
     for (uint32_t sl = 0; sl < RC_PART_SLOTS; sl++){
         uint32_t part = MR32(ride + 0x590u + 4u * sl);
         if (!part || !ok(part, 0xe)) continue;
         if (nohood && (sl == 9u || sl == 0x19u || sl == 0x34u)) continue;
+        if (nowing && sl == 0xcu) continue;
         uint32_t key = (uint32_t)MR16(part + 2u) << 16 | MR16(part);
         uint32_t own = rd32(owners + 4u * MR8(part + 7u));
         c.part[c.n_parts].slot = (uint8_t)sl; c.part[c.n_parts].key = key; c.part[c.n_parts].owner = own; c.n_parts++;
@@ -2207,7 +2211,8 @@ static int begin_load(CPU *c, int k, const uint8_t *cfg, int len, uint32_t gen){
     s->load_t0 = roam_plat_now_us(); s->load_f0 = rh_frame(); s->pending_cfg = 1; s->cfg_gen = gen;
     s->stance_new = cc.has_stance;
     s->stance_vnew[0] = cc.stance_fc; s->stance_vnew[1] = cc.stance_rc; s->stance_vnew[2] = cc.stance_fo; s->stance_vnew[3] = cc.stance_ro;
-    s->stance_vnew[4] = cc.stance_tw;
+    s->stance_vnew[4] = cc.stance_tw; s->stance_vnew[5] = (int16_t)(cc.stance_rh * 2);
+    s->stance_vnew[6] = (int16_t)(cc.stance_rhr * 2);
     s->look = rc_fnv1a_bytes(cfg, (uint32_t)len);
     snprintf(s->carname, sizeof s->carname, "%s", cc.type_name);
     s->want_load = 1; s->want_parts = (uint16_t)cc.n_parts; s->want_skin = (uint16_t)skin;
@@ -2594,10 +2599,10 @@ static void push_pose(Slot *s, rc_pose *P, int64_t newest, int64_t rt, float dt)
 #define TAG_LB0         (TAG_QC0 + TAG_QCN)   /* and the race lobby's panel: title, race, a line a player, two of keys (lb_panel) */
 #define TAG_LBN         24
 #define TAG_DH0         (TAG_LB0 + TAG_LBN)   /* and drift mode's HUD, the drift event's texts (dh_draw) */
-#define TAG_DHN         17
+#define TAG_DHN         19
 #define TAG_CL0         (TAG_DH0 + TAG_DHN)   /* and the chat log on the left: a name and a text a row (cl_panel) */
 #define TAG_CLN         12
-enum { DH_TITLE, DH_PTS, DH_BEST_L, DH_BEST, DH_TOT_L, DH_TOT, DH_MULT, DH_GAIN_L, DH_GAIN,
+enum { DH_TITLE, DH_PTS, DH_BEST_L, DH_BEST, DH_TOT_L, DH_TOT, DH_MULT, DH_GAIN_L, DH_GAIN, DH_ANG_L, DH_ANG,
        DH_TIME_L, DH_TIME, DH_ROW0 /* a drift battle's board: rank, name, points a row, two rows */ };   /* (TAG_DH0 + these) */
 #define DH_BIG_SOURCE   0x2da220aau   /* HUD_SingleRace's "+9999": Font_ConduitMdITCTT38bi, the drift event's points' */
 static inline int dh_big(int i){ return i == DH_PTS || i == DH_MULT; }
@@ -2888,6 +2893,7 @@ static uint8_t flag_cover(uint32_t x, uint32_t y){
     }
     return (uint8_t)(in * 255 / 16);
 }
+static void flag_mips(uint8_t *out);
 /* flag i's texture's pixels (blue, green, red, alpha, as D3DFMT_A8R8G8B8 lies in memory): the flag stretched to the
  * square (bilinear), then each mipmap the average of the level before; 0 when flags.dat's are not as they should be */
 static int flag_pixels(int i, uint8_t *out){
@@ -2908,6 +2914,11 @@ static int flag_pixels(int i, uint8_t *out){
         }
         o[3] = flag_cover(x, y);
     }
+    flag_mips(out);
+    return 1;
+}
+/* a FLAG_TEX square's mipmaps after it, each the average of the level before */
+static void flag_mips(uint8_t *out){
     uint8_t *src = out;
     for (uint32_t s = FLAG_TEX / 2u, m = 1; m < FLAG_MIPS; s /= 2u, m++){
         uint8_t *dst = src + 4u * (2u * s) * (2u * s);
@@ -2917,7 +2928,31 @@ static int flag_pixels(int i, uint8_t *out){
         }
         src = dst;
     }
-    return 1;
+}
+/* a texture of our own of FLAG_TEX square, the HUD white's kind, named nm, from pixels (FLAG_TEX_BYTES, with its
+ * mipmaps), handed out by roam_game_texture; its hash, 0 when it could not be made (*why: what went wrong) */
+static uint32_t own_texture(CPU *c, const char *nm, const uint8_t *pixels, const char **why){
+    *why = 0;
+    if (g_nflagmade >= FLAG_N_MAX){ *why = "too many textures"; return 0; }
+    uint32_t a[3] = { FLAG_TEMPLATE, 0, 0 }, src = rh_call(c, FN_TEXINFO, 0, 0, 3, a);
+    if (!ok(src, TI_SZ) || !ok(rd32(src), PLAT_SZ) || MR8(src + 0x4au) != 0x20u){ *why = "no texture to make it like"; return 0; }
+    uint32_t sz = TI_SZ + PLAT_SZ + FLAG_TEX_BYTES + 64u, ti = rh_call(c, FN_MALLOC, 0, 0, 1, &sz), pl = ti + TI_SZ;
+    if (!ti){ *why = "no memory for it"; return 0; }
+    uint32_t pix = (pl + PLAT_SZ + 63u) & ~63u;
+    memcpy(GPTR(pix), pixels, FLAG_TEX_BYTES);
+    memcpy(GPTR(ti), GPTR(src), TI_SZ); memcpy(GPTR(pl), GPTR(rd32(src)), PLAT_SZ);
+    MR32(pl) = 0; MR32(pl + 4u) = 0; MR32(pl + 0x18u) = 0;
+    MR32(ti) = pl; MR32(ti + 0x24u) = bhash(nm); MR32(ti + 0x70u) = pix;
+    for (uint32_t q = 0; q < 0x18u; q++) MR8(ti + 8u + q) = q < 0x17u && q < strlen(nm) ? (uint8_t)nm[q] : 0;   /* its name */
+    MR32(ti + 0x40u) = 4u * FLAG_TEX * FLAG_TEX; MR16(ti + 0x44u) = (uint16_t)FLAG_TEX; MR16(ti + 0x46u) = (uint16_t)FLAG_TEX;
+    MR8(ti + 0x48u) = 6; MR8(ti + 0x49u) = 6; MR8(ti + 0x4eu) = (uint8_t)FLAG_MIPS;                    /* log2 of its sides, its levels */
+    if (MR32(ti + 0x6cu) == src) MR32(ti + 0x6cu) = ti;
+    gcall0(c, FN_TEX_CREATE, ti);
+    if (!rd32(pl + 0x18u)){ *why = "the game made no texture"; return 0; }
+    uint32_t h = MR32(ti + 0x24u);
+    g_flagmade[g_nflagmade].hash = h; g_flagmade[g_nflagmade].ti = ti; g_nflagmade++;
+    g_texbits[(h & 0x1fffu) >> 3] |= (uint8_t)(1u << (h & 7u));
+    return h;
 }
 /* flag i's texture's hash, the texture made now if it has none yet; 0 when there is none (yet) */
 static uint32_t flag_texture(CPU *c, int i){
@@ -2925,31 +2960,45 @@ static uint32_t flag_texture(CPU *c, int i){
     if (g_flag_ti[i]) return g_flag_hash[i];
     if (g_flag_new >= FLAG_NEW_MAX) return 0;                            /* the next frame */
     g_flag_new++;
-    uint32_t a[3] = { FLAG_TEMPLATE, 0, 0 }, src = rh_call(c, FN_TEXINFO, 0, 0, 3, a);
-    if (!ok(src, TI_SZ) || !ok(rd32(src), PLAT_SZ) || MR8(src + 0x4au) != 0x20u){
-        if (!g_flag_said++) rlog("[roam] f=%ld flags: no texture %08x to make theirs like (%08x): no flags now\n", rh_frame(), FLAG_TEMPLATE, src);
+    static uint8_t px[FLAG_TEX_BYTES];
+    if (!flag_pixels(i, px)){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: flags.dat is broken\n", rh_frame(), flag_code(i)); return 0; }
+    char nm[24]; snprintf(nm, sizeof nm, "ROAM_FLAG_%s", flag_code(i));
+    const char *why; uint32_t h = own_texture(c, nm, px, &why);
+    if (!h){
+        if (!strcmp(why, "no texture to make it like")){
+            if (!g_flag_said++) rlog("[roam] f=%ld flags: no texture %08x to make theirs like: no flags now\n", rh_frame(), FLAG_TEMPLATE);
+        } else { g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: %s\n", rh_frame(), flag_code(i), why); }
         return 0;
     }
-    uint32_t sz = TI_SZ + PLAT_SZ + FLAG_TEX_BYTES + 64u, ti = rh_call(c, FN_MALLOC, 0, 0, 1, &sz), pl = ti + TI_SZ;
-    if (!ti){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: no memory for it\n", rh_frame(), flag_code(i)); return 0; }
-    uint32_t pix = (pl + PLAT_SZ + 63u) & ~63u;
-    if (!flag_pixels(i, GPTR(pix))){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: flags.dat is broken\n", rh_frame(), flag_code(i)); return 0; }
-    memcpy(GPTR(ti), GPTR(src), TI_SZ); memcpy(GPTR(pl), GPTR(rd32(src)), PLAT_SZ);
-    MR32(pl) = 0; MR32(pl + 4u) = 0; MR32(pl + 0x18u) = 0;
-    char nm[24]; snprintf(nm, sizeof nm, "ROAM_FLAG_%s", flag_code(i));
-    MR32(ti) = pl; MR32(ti + 0x24u) = bhash(nm); MR32(ti + 0x70u) = pix;
-    for (uint32_t q = 0; q < 0x18u; q++) MR8(ti + 8u + q) = q < 0x17u && q < strlen(nm) ? (uint8_t)nm[q] : 0;   /* its name */
-    MR32(ti + 0x40u) = 4u * FLAG_TEX * FLAG_TEX; MR16(ti + 0x44u) = (uint16_t)FLAG_TEX; MR16(ti + 0x46u) = (uint16_t)FLAG_TEX;
-    MR8(ti + 0x48u) = 6; MR8(ti + 0x49u) = 6; MR8(ti + 0x4eu) = (uint8_t)FLAG_MIPS;                    /* log2 of its sides, its levels */
-    if (MR32(ti + 0x6cu) == src) MR32(ti + 0x6cu) = ti;
-    gcall0(c, FN_TEX_CREATE, ti);
-    if (!rd32(pl + 0x18u)){ g_flag_bad[i] = 1; rlog("[roam] f=%ld flag %s: the game made no texture\n", rh_frame(), flag_code(i)); return 0; }
-    uint32_t h = MR32(ti + 0x24u);
-    g_flag_ti[i] = ti; g_flag_hash[i] = h;
-    g_flagmade[g_nflagmade].hash = h; g_flagmade[g_nflagmade].ti = ti; g_nflagmade++;
-    g_texbits[(h & 0x1fffu) >> 3] |= (uint8_t)(1u << (h & 7u));
+    g_flag_ti[i] = g_flagmade[g_nflagmade - 1].ti; g_flag_hash[i] = h;
     rlog("[roam] f=%ld flag %s: a texture of our own (%d now)\n", rh_frame(), flag_code(i), g_nflagmade);
     return h;
+}
+/* the phone pages' status dots (phone_vita.c): white, a disc or a ring, round on the screen on an image aspect times
+ * as wide as it is tall, d of its height across; its hash (made the first time), 0 for none */
+uint32_t roam_game_dot_texture(int ring, float aspect, float d){
+    static uint32_t made[2]; static int bad[2];
+    ring = ring != 0;
+    if (made[ring] || bad[ring]) return made[ring];
+    if (aspect < 0.25f || aspect > 4.f) aspect = 1.f;
+    static uint8_t px[FLAG_TEX_BYTES];
+    float r = d / 2.f, in = ring ? r * 0.62f : -1.f;
+    for (uint32_t y = 0; y < FLAG_TEX; y++) for (uint32_t x = 0; x < FLAG_TEX; x++){
+        int n = 0;
+        for (int v = 0; v < 4; v++) for (int u = 0; u < 4; u++){
+            /* in the image's heights from its middle */
+            float px_ = (((float)x + (u + 0.5f) / 4.f) / (float)FLAG_TEX - 0.5f) * aspect, py = ((float)y + (v + 0.5f) / 4.f) / (float)FLAG_TEX - 0.5f;
+            float q = px_ * px_ + py * py;
+            n += q <= r * r && q >= in * (in < 0.f ? -in : in);
+        }
+        uint8_t *o = px + 4u * (y * FLAG_TEX + x);
+        o[0] = o[1] = o[2] = 0xff; o[3] = (uint8_t)(n * 255 / 16);
+    }
+    flag_mips(px);
+    const char *why; uint32_t h = own_texture(0, ring ? "ROAM_PHONE_RING" : "ROAM_PHONE_DOT", px, &why);
+    if (!h){ bad[ring] = 1; rlog("[phone] the status %s: %s\n", ring ? "ring" : "dot", why); return 0; }
+    rlog("[phone] the status %s: a texture of our own (aspect %.2f)\n", ring ? "ring" : "dot", (double)aspect);
+    return made[ring] = h;
 }
 /* each name's image for its flag, made (or looked up) once per HUD: a copy of the package's first image, which is
  * off the screen and not in a group, its turn, pivot and texture corners as a flag needs them */
@@ -2960,7 +3009,8 @@ static uint32_t flag_texture(CPU *c, int i){
 #define FL_TOP          (FL_LB + FL_LBN)   /* the line at the top's: panel, rule, glyph (du_hud) */
 #define FL_TOPN         18
 #define FL_DH           (FL_TOP + FL_TOPN) /* drift mode's HUD: the drift event's three backings (dh_draw) */
-#define FL_DHN          (3 + 7 + 7 + 4)   /* (3 unused, the scores' box and the battle's box: UI_PANEL_N each, 4 rules) */
+#define FL_DHN          (3 + 7 + 7 + 4 + 5)   /* (3 unused, the scores' box and the battle's box: UI_PANEL_N each, 4 rules,
+                                               * the angle row's rule, track, centre mark, slide bar and wheels' tick) */
 #define FL_HB           (FL_DH + FL_DHN)   /* the HORN touch button's disc (hb_draw: UI_PANEL_N pieces) */
 #define FL_HBN          7
 #define FL_CL           (FL_HB + FL_HBN)   /* the chat log's panel on the left (cl_panel: UI_PANEL_N pieces) */
@@ -3018,6 +3068,7 @@ static uint32_t flag_texinfo(uint32_t h){
 }
 #else
 static int flag_find(const char *code){ (void)code; return -1; }
+uint32_t roam_game_dot_texture(int ring, float aspect, float d){ (void)ring; (void)aspect; (void)d; return 0; }
 #endif
 /* Quick chat (the rest after the race lobbies, say_*): players say one of the page's set phrases
  * (web/src/app/phrases.ts), a number on the wire, so each player reads it in their own language and nobody types
@@ -5032,7 +5083,7 @@ static int64_t render_delay(int i, const rc_peer *p, int64_t frame_dt){
 #else
 #define DUELS           1
 #endif
-/* outruns between players switched on (NFSU2_ROAM_DUELS, the Vita's .ini Outruns; on by default): off, this game's
+/* outruns between players switched on (NFSU2_ROAM_DUELS; the Vita has no setting for it: always on): off, this game's
  * HELLO says it takes none, so nobody is offered one with us, and we are offered none */
 static int g_du_on = 1;
 #define DRIFTS          (DUELS && ROAM_HOST_DRIFT)   /* drift battles (below): drift mode is drift.c's */
@@ -6038,7 +6089,7 @@ static int qc_panel(CPU *c, uint32_t pkg){
 int roam_host_chat_log(char (*names)[24], char (*texts)[124], int *kinds, int max);
 #define CL_X            28.f          /* the lobby panel's and drift mode's left column */
 #define CL_W            220.f
-#define CL_TOP          150.f         /* under the D-pad and the envelope (they end at about 140) */
+#define CL_TOP          166.f         /* clear of the D-pad's down arrow, which reaches about 155 (Vita test36) */
 #define CL_ROW          15.f
 #define CL_PAD          4.f
 #define CL_SC           0.76f
@@ -6231,9 +6282,15 @@ static void dh_draw(CPU *c, uint32_t pkg){
      * column under the Bank, its rows' sizes); the box black at a third, as the Bank's (DH_BOX_A), thin rules
      * between the rows.  Right-hand place (widescreen place 2): x from DH_RX - DH_W to DH_RX */
     g_ui_place = 2;
-    float L = DH_RX - DH_W, R = DH_RX, tl = L + 8.f, tr = R - 8.f;
+    /* the angle row: Vita Settings' Drift angle meter (DriftAngle, NFSU2_ROAM_DRIFT_ANGLE; looked at every 2 s) */
+    static long ang_seen = -1000; static int ang_on = 1;
+    if (rh_frame() - ang_seen >= 60 || rh_frame() < ang_seen){
+        const char *v = rh_opt("NFSU2_ROAM_DRIFT_ANGLE");
+        ang_on = !v || v[0] != '0'; ang_seen = rh_frame();
+    }
+    float L = DH_RX - DH_W, R = DH_RX, tl = L + 8.f, tr = R - 8.f, box_h = ang_on ? 122.f : 92.f;
     ui_hide_imgs(c, FL_DH, 3);
-    ui_panel(c, FL_DH + 3, pkg, L, DH_Y0, DH_W, 92.f, 0, 0xffffffu, DH_BOX_A, 0.42f);
+    ui_panel(c, FL_DH + 3, pkg, L, DH_Y0, DH_W, box_h, 0, 0xffffffu, DH_BOX_A, 0.42f);   /* (four rows: Angle the last) */
     dh_text(c, DH_BEST_L, pkg, "Best:", DH_GREY, 255, tl, DH_Y0 + 12.f, 0.9f, 4u);
     dh_text(c, DH_BEST, pkg, best, DH_LIME, 255, tr, DH_Y0 + 12.f, 1.f, 6u);
     ui_rect(c, FL_DH + 17, pkg, UI_BOX_W, L + 4.f, DH_Y0 + 24.f, DH_W - 8.f, 1.f, 0xffffffu, DH_RULE_A, 0.41f);
@@ -6243,6 +6300,44 @@ static void dh_draw(CPU *c, uint32_t pkg){
     ui_rect(c, FL_DH + 18, pkg, UI_BOX_W, L + 4.f, DH_Y0 + 66.f, DH_W - 8.f, 1.f, 0xffffffu, DH_RULE_A, 0.41f);
     dh_text(c, DH_TOT_L, pkg, "Total:", DH_GREY, 255, tl, DH_Y0 + 79.f, 0.9f, 4u);
     dh_text(c, DH_TOT, pkg, tot, 0xcfe9f2u, 200, tr, DH_Y0 + 79.f, 0.9f, 6u);
+    /* the angle, last in the box under Total (nfsu2.xyz's drift angle row, Jah 2026-12-03: "Angle" and the degrees,
+     * then a track: from its middle a bar toward the side the nose points off the car's travel, full at 90 degrees,
+     * amber from 75; a tick where the front wheels point, at the end at a 45 degree lock) */
+    float ang_y = DH_Y0 + 92.f;
+    if (!ang_on){
+        ui_hide_imgs(c, FL_DH + 21, 5);
+        tag_hide(c, TAG_DH0 + DH_ANG_L); tag_hide(c, TAG_DH0 + DH_ANG);
+    } else {
+        float slip = 0.f, steer = 0.f;
+        uint32_t car = player_car();
+        if (ok(car, 0x410)){
+            float vx = MRF32(car + 0x70u), vy = MRF32(car + 0x74u);            /* its velocity (m/s) */
+            float fx = MRF32(car + 0x90u), fy = MRF32(car + 0x94u);            /* its forward ... */
+            float lx = MRF32(car + 0xa0u), ly = MRF32(car + 0xa4u);            /* ... and left, in the world */
+            float vf = vx * fx + vy * fy, vl = vx * lx + vy * ly;
+            if (vf * vf + vl * vl > 9.f)                                        /* above 3 m/s: the nose against the travel */
+                slip = -rc_atan2f(vl, vf) * (180.f / 3.14159265f);              /* (left of the travel positive) */
+            steer = (float)(int16_t)MR16(car + 0x40eu) * (360.f / 65536.f);     /* CAR_STEER: left positive */
+            if (!__builtin_isfinite(slip)) slip = 0.f;
+            if (!__builtin_isfinite(steer)) steer = 0.f;
+        }
+        int deg = (int)(slip < 0.f ? -slip + 0.5f : slip + 0.5f);
+        if (deg > 180) deg = 180;
+        int deep = deg >= 75;
+        char at[12]; snprintf(at, sizeof at, "%d\xb0", deg);
+        ui_rect(c, FL_DH + 21, pkg, UI_BOX_W, L + 4.f, ang_y, DH_W - 8.f, 1.f, 0xffffffu, DH_RULE_A, 0.41f);
+        dh_text(c, DH_ANG_L, pkg, "Angle:", DH_GREY, 255, tl, ang_y + 12.f, 0.9f, 4u);
+        dh_text(c, DH_ANG, pkg, at, deep ? 0xd8a020u : DH_LIME, 255, tr, ang_y + 12.f, 0.9f, 6u);
+        float tw = tr - tl, mid = tl + tw * 0.5f, ty = ang_y + 23.f;
+        ui_rect(c, FL_DH + 22, pkg, UI_BOX_W, tl, ty, tw, 3.f, 0xffffffu, 41, 0.41f);
+        ui_rect(c, FL_DH + 23, pkg, UI_BOX_W, mid - 0.5f, ty - 1.5f, 1.f, 6.f, 0xffffffu, 115, 0.40f);
+        float a = slip / 90.f; if (a > 1.f) a = 1.f; if (a < -1.f) a = -1.f;
+        float bl = (a < 0.f ? -a : a) * tw * 0.5f;
+        if (bl >= 0.5f) ui_rect(c, FL_DH + 24, pkg, UI_BOX_W, a >= 0.f ? mid - bl : mid, ty, bl, 3.f, deep ? 0xd8a020u : DH_LIME, 255, 0.40f);
+        else ui_hide_imgs(c, FL_DH + 24, 1);
+        float st = steer / 45.f; if (st > 1.f) st = 1.f; if (st < -1.f) st = -1.f;
+        ui_rect(c, FL_DH + 25, pkg, UI_BOX_W, mid - st * 0.48f * tw - 1.f, ty - 1.5f, 2.f, 6.f, 0xffffffu, 255, 0.39f);
+    }
     /* a drift battle under way: its clock, then the two of us by points */
     int battle = 0;
 #if DUELS
@@ -6253,7 +6348,7 @@ static void dh_draw(CPU *c, uint32_t pkg){
         int me_first = g_du.db_mine >= g_du.db_theirs;
         const char *nm[2] = { me_first ? (O.name[0] ? O.name : "You") : g_du.name, me_first ? g_du.name : (O.name[0] ? O.name : "You") };
         const char *pt[2] = { me_first ? ma : tb, me_first ? tb : ma };
-        float y = DH_Y0 + 96.f;
+        float y = DH_Y0 + box_h + 4.f;
         ui_panel(c, FL_DH + 10, pkg, L, y, DH_W, 76.f, 0, 0xffffffu, DH_BOX_A, 0.42f);
         dh_text(c, DH_TIME_L, pkg, "Time:", DH_GREY, 255, tl, y + 12.f, 0.9f, 4u);
         dh_text(c, DH_TIME, pkg, t, sec <= 10 ? 0xcf3030u : 0xffffffu, 255, tr, y + 12.f, 0.9f, 6u);
@@ -6285,8 +6380,9 @@ static void dh_draw(CPU *c, uint32_t pkg){
 /* The HORN touch button (Jah 2026-11-26: the horn off D-pad Left, a small button on the screen; "a circular red
  * button with no text"): just above the N2O meter on the screen's right edge, a red disc (ui_panel's white pieces,
  * tinted, its corners' rounds meeting: as wide as tall and no taller than 2 x UI_R), brighter while it honks.
- * controls.cpp takes a touch there (HornTouch*: 896..960, 290..350 of the 960 x 544 panel); its middle here at
- * 937, 318 of the panel, in HUD units from the right edge (widescreen place 2: 544 / 480 to the pixel) */
+ * controls.cpp takes a touch there (HornTouch*: 890..960, 312..368 of the 960 x 544 panel); its middle here at
+ * 929, 340 of the panel, in HUD units from the right edge (widescreen place 2: 544 / 480 to the pixel).  Jah
+ * 2026-12-02: a little closer to the N2O meter (was 937, 318) */
 #ifdef ROAM_HORN_BUTTON
 static int g_hb_drawn;
 static void hb_hide(CPU *c){ ui_hide_imgs(c, FL_HB, FL_HBN); g_hb_drawn = 0; }
@@ -6294,7 +6390,7 @@ static void hb_draw(CPU *c, uint32_t pkg){
     extern int roam_host_horn_button(int *lit);
     int lit = 0;
     if (!roam_host_horn_button(&lit)){ if (g_hb_drawn) hb_hide(c); return; }
-    const float k = 480.f / 544.f, d = 30.f, cx = 640.f - (960.f - 937.f) * k, cy = 318.f * k;
+    const float k = 480.f / 544.f, d = 30.f, cx = 640.f - (960.f - 929.f) * k, cy = 340.f * k;
     /* Jah 2026-12-01: the button in the shape of a horn: roam_vita.cpp's picture of one (an air horn and two sound
      * waves, white, tinted red here), a black copy a little down and right behind it so that it reads on a bright
      * street; the disc only while the picture is not there */
@@ -8705,9 +8801,9 @@ static void mp_labels(CPU *c){
  * stop).  Where a race's career marker is gone (a multiplayer-only spot,
  * MPS_ONLY) we play the same rings with slots of our own (made as the
  * game's: 0x605410, then 0x48B8B0 fills +0x20 with the group's emitters):
- * the RING_N nearest within RING_SEE_M, the race type's own ring while
- * nobody hosts there, and RING_LOBBY's group (the .ini's RingLobby, a
- * different colour) while a lobby is open there.  Ours are stopped whenever
+ * the RING_N nearest within RING_SEE_M, always the race type's own ring
+ * (the same whether or not a lobby is open there: the .ini's old RingLobby
+ * swap to another effect is no longer used).  Ours are stopped whenever
  * the player is not in free roam (before a track unloads: a race trip, a
  * shop, the menus) and forgotten when the game's manager is made again */
 #define RING_SEE_M      200.f         /* as the game's (0x7A5734) */
@@ -8727,7 +8823,6 @@ static struct {
     struct { uint32_t slot, hash; uint8_t on, used; } p[RING_POOL];
     uint32_t lobby_hash, said_race[RING_N]; uint8_t said_gold[RING_N];
 } g_ring;
-static char g_ring_lobby[32] = "XEE_WORLD_CHALLENGE";
 /* a race's own ring: its map type as the game's (0x5002E0: SUV, URL, else by +0xF: 0 and 3 circuit, 1 sprint,
  * 2 Street X, 4 drag, 5 drift) */
 static const char *ring_of(uint32_t r){
@@ -8795,7 +8890,7 @@ static void mp_rings(CPU *c){
         float x = MRF32(sp->trig + 4u), y = MRF32(sp->trig + 8u), z = MRF32(sp->trig + 0x14u);
         float cx = (sp->box[0] + sp->box[2]) / 2, cy = (sp->box[1] + sp->box[3]) / 2;
         int gold = ring_lobby(sp, cx, cy);
-        const char *grp = gold && g_ring_lobby[0] ? g_ring_lobby : ring_of(sp->race);
+        const char *grp = ring_of(sp->race);               /* constant: no other ring while a lobby is open */
         uint32_t k = ring_slot(c, grp);
         if (!k) continue;
         uint32_t sl = g_ring.p[k - 1].slot, pos = gvec(g_gmem + TAG_SCR, x, y, z);
@@ -9923,10 +10018,6 @@ static void init_once(CPU *c){
     O.labels = env_int("NFSU2_ROAM_LABELS", 1, 0, 1);
     O.flags_shown = env_int("NFSU2_ROAM_SHOW_FLAGS", 1, 0, 1);   /* the flags before the names drawn here (1) or not */
     O.rings = env_int("NFSU2_ROAM_RACE_RINGS", 1, 0, 1);         /* rings on the ground at multiplayer-only race spots */
-#if MPRACES
-    {   const char *rl = opt("NFSU2_ROAM_RING_LOBBY");                  /* the lobby's ring: an effect group's name, empty: the race's own */
-        if (rl) snprintf(g_ring_lobby, sizeof g_ring_lobby, "%s", rl); }
-#endif
     O.spawn_m = env_int("NFSU2_ROAM_SPAWN_M", SPAWN_M, 0, 1000);
     O.hit_share = env_int("NFSU2_ROAM_HIT_SHARE", -1, -1, 100);
     O.test_mass = env_int("NFSU2_ROAM_TEST_MASS", 0, 0, 20000);
@@ -10158,10 +10249,10 @@ static void loader_watch(CPU *c, int64_t host){
 /* this thread's time on a CPU, us (the Vita: its run clock; 0 where the host has none): a slow frame's part that
  * ran for much less than it took waited (the card, a lock, another thread) */
 __attribute__((weak)) uint64_t roam_host_run_us(void){ return 0; }
-static struct { const char *what; uint64_t ns, run_us; } g_ph[16]; static int g_phn; static uint64_t g_ph_t, g_ph_run, g_ph_run0;
+static struct { const char *what; uint64_t ns, run_us; } g_ph[20]; static int g_phn; static uint64_t g_ph_t, g_ph_run, g_ph_run0;
 static void ph_mark(const char *what){
     uint64_t t = rh_ns(), r = roam_host_run_us();
-    if (g_phn < 16){ g_ph[g_phn].what = what; g_ph[g_phn].ns = t - g_ph_t; g_ph[g_phn].run_us = r - g_ph_run; g_phn++; }
+    if (g_phn < 20){ g_ph[g_phn].what = what; g_ph[g_phn].ns = t - g_ph_t; g_ph[g_phn].run_us = r - g_ph_run; g_phn++; }
     g_ph_t = t; g_ph_run = r;
 }
 /* each part's time over the stats' window (periodic_log: the parts' means, the most first), for the steady cost */
@@ -10311,6 +10402,8 @@ static int heavy_take(void){
     g_heavy++;
     return 1;
 }
+/* showoff.c: a car's heavy steps this frame (its part animations' load waits for a frame without them) */
+int roam_frame_heavy(void){ return g_heavy; }
 /* "nearest" for the slots, as the server's hub weighs its links (nfsu2-roam
  * RoamOptions soon_ms, look_ms, view_m): the nearest of the distances SOON_S
  * and LOOK_S on, both cars at their speeds, and from our view point, VIEW_M
@@ -10540,6 +10633,28 @@ static void world_changed(CPU *c, uint32_t w){
     g_world_seen = w;
 }
 
+/* the session's room for the room base: on a race track's map (the page's Tracks, travel.c) its players meet in a room
+ * of their own, base with the spot's key mixed in; the page counts them by the same hash (web/src/app/tracks.ts
+ * trackRoom) */
+static uint32_t room_at(uint32_t base){
+    uint32_t k = rh_travel_room(), r = base ^ k * 0x9E3779B1u;
+    return !k ? base : r ? r : 1u;
+}
+/* The car went to a race track's map or came back to the city (travel.c): the session leaves the room it was in and
+ * the hub links it in the other at its next HELLO, as for a change of room */
+static void track_follow(void){
+    uint32_t want = room_at(g_room_base);
+    if (want == g_s.conf.room) return;
+    roam_plat_lock();
+    int left = rc_set_room(&g_s, want);
+    if (g_c2.on) rc_set_room(&g_c2.s, want);
+#ifndef ROAM_HOST_WIN
+    g_alone_since = 0; g_alone_told = 0;
+#endif
+    roam_plat_unlock();
+    rlog("[roam] f=%ld %s: room %08x, %d friend(s) left with the other\n", rh_frame(),
+         rh_travel_room() ? "on a race track's map" : "back in the city", want, left);
+}
 #ifndef ROAM_HOST_WIN
 /* Solid cars switched while the game runs (the page's menu: roam_plat_solid).
  * Off: friends' cars lose their bodies at once, and the player's car is
@@ -10590,13 +10705,6 @@ static void crews_follow(void){
  * outrun, a race lobby or a race: the change waits until the player is back to driving alone in free roam, where
  * leaving everyone breaks nothing.  A name that reads as a slur is no room, as at the start. */
 static uint32_t g_room_gen;
-/* the session's room for the room base: on a race track's map (the page's Tracks, travel.c) its players meet in a room
- * of their own, base with the spot's key mixed in; the page counts them by the same hash (web/src/app/tracks.ts
- * trackRoom) */
-static uint32_t room_at(uint32_t base){
-    uint32_t k = rh_travel_room(), r = base ^ k * 0x9E3779B1u;
-    return !k ? base : r ? r : 1u;
-}
 static void room_follow(void){
     char name[64];
     uint32_t gen = roam_plat_room(name);
@@ -10620,19 +10728,6 @@ static void room_follow(void){
     snprintf(O.room, sizeof O.room, "%s", name);
     rlog("[roam] f=%ld room changed (the page): %08x -> %08x, %d friend(s) left with the old one\n", rh_frame(), was, h, left);
 }
-/* The car went to a race track's map or came back to the city (travel.c): the session leaves the room it was in and
- * the hub links it in the other at its next HELLO, as for a change of room */
-static void track_follow(void){
-    uint32_t want = room_at(g_room_base);
-    if (want == g_s.conf.room) return;
-    roam_plat_lock();
-    int left = rc_set_room(&g_s, want);
-    if (g_c2.on) rc_set_room(&g_c2.s, want);
-    g_alone_since = 0; g_alone_told = 0;
-    roam_plat_unlock();
-    rlog("[roam] f=%ld %s: room %08x, %d friend(s) left with the other\n", rh_frame(),
-         rh_travel_room() ? "on a race track's map" : "back in the city", want, left);
-}
 /* travel.c (a trip to a friend): where the player of name hash `name` (rc_room_hash of its name) drives in our room
  * now, its car as drawn: the place and heading, 1; 0 when no such player is linked with a place, or it is not in free
  * roam.  The game thread's (the views of this frame's step) */
@@ -10646,17 +10741,6 @@ int roam_game_friend_at(uint32_t name, float p[3], uint16_t *h){
         return 1;
     }
     return 0;
-}
-/* travel.c: no outrun, race lobby or race's trip of ours under way (a trip to another map leaves the players here) */
-int roam_game_alone(void){
-    if (g_racing) return 0;
-#if DUELS
-    if (g_du.st != DU_IDLE) return 0;
-#endif
-#if MPRACES
-    if (g_mp.st != MP_IDLE) return 0;
-#endif
-    return 1;
 }
 /* The player picked another name while the game runs (roam_plat_name: the operator took the old one away, and the
  * page asked for another): the HELLOs carry it from the next tick on (the hub and the friends take a new name), as
@@ -10676,6 +10760,17 @@ static void name_follow(void){
     rlog("[roam] f=%ld my name: %s (picked on the page)\n", rh_frame(), O.name);
 }
 #endif
+/* travel.c: no outrun, race lobby or race's trip of ours under way (a trip to another map leaves the players here) */
+int roam_game_alone(void){
+    if (g_racing) return 0;
+#if DUELS
+    if (g_du.st != DU_IDLE) return 0;
+#endif
+#if MPRACES
+    if (g_mp.st != MP_IDLE) return 0;
+#endif
+    return 1;
+}
 /* Engage does something of ours now (roam_game_engage: the touch controls' Start, beside the game's own markers and
  * outruns): a friend's outrun on the HUD to challenge or to take, a multiplayer-only race spot (an open race's
  * marker is the game's), a lobby to join, our lobby to start */
@@ -11018,9 +11113,9 @@ void roam_game_frame(CPU *c){
     solid_follow();
     crews_follow();
     room_follow();
-    track_follow();
     name_follow();
 #endif
+    track_follow();   /* (the Vita's too: the phone's Tracks, travel_vita.c) */
     g_step++;
     uint64_t t0 = rh_ns();
     g_phn = 0; g_ph_t = t0; g_ph_run = g_ph_run0 = roam_host_run_us();
@@ -11435,6 +11530,7 @@ void roam_game_frame(CPU *c){
 #if MPRACES
     if (g_mp_on){ mp_frame(c, host, in_roam, world_runs, mpfrom, mpin, nmpin); mp_panel(host, in_roam); }
 #endif
+    ph_mark("races");   /* (test39's 100-310 ms "sounds" frames at lobby races' starts and ends were these) */
     g_engage = in_roam && world_runs && engage_ours();
     sounds_update(have_ls ? &ls : 0, world_runs);
     ph_mark("sounds");
@@ -13513,4 +13609,178 @@ void roam_game_goals(CPU *c, void (*orig)(CPU *)){
 #ifdef ROAM_HOST_WIN
 /* the Windows plugin and the Vita: no co-op (its count for the logs) */
 static uint32_t g_cp_n_get(void){ return 0; }
+#endif
+
+#if MPRACES
+/* ---- the phone's pages (phone_vita.c: Friends, Nearby, Races in the game's own SMS screen) ------------------------ */
+#include "phone.h"
+int roam_host_friend_names(char (*out)[33], int max);   /* roam_vita.cpp: the server's friends list */
+static const MpLobby *phone_lobby_of(uint32_t id){
+    if (g_mp.st != MP_IDLE && g_mp.l.id) for (int k = 0; k < g_mp.l.n && k < RC_LOBBY_MAX; k++) if (g_mp.l.ids[k] == id) return &g_mp.l;
+    for (int i = 0; i < g_mp.nseen; i++){
+        const MpLobby *l = &g_mp.seen[i];
+        if (!l->id) continue;
+        if (l->host == id) return l;
+        for (int k = 0; k < l->n && k < RC_LOBBY_MAX; k++) if (l->ids[k] == id) return l;
+    }
+    return 0;
+}
+static void phone_kind(const MpLobby *l, char *o, size_t n){
+    snprintf(o, n, "%s", race_kind(l->race));
+    if (o[0] >= 'a' && o[0] <= 'z') o[0] = (char)(o[0] - 32);
+}
+static void phone_join(PhoneRow *r, const MpLobby *l){
+    if (!l || l == &g_mp.l || !ok(l->race, 0xc)) return;
+    r->host = l->host; r->lobby = l->id; r->race = MR32(l->race + 8u);
+}
+int roam_host_invite_of(const char *name, uint32_t *host, uint32_t *lobby, uint32_t *race);   /* roam_vita.cpp */
+/* the phone's Races page, Host: a lobby of our own at the race start we are at (as the panel's Up held); 0 and why not */
+void roam_plat_lobby_input(int act, uint32_t host, uint32_t lobby, uint32_t race);   /* roam_web.c: queued for mp_act */
+int roam_game_phone_host(char *why, int n){
+    if (!g_in_roam){ snprintf(why, (size_t)n, "Hosting works in free roam"); return 0; }
+    if (g_mp.st == MP_HOST){ snprintf(why, (size_t)n, "You host a lobby already"); return 0; }
+    if (g_mp.st != MP_IDLE){ snprintf(why, (size_t)n, "Leave your race lobby first"); return 0; }
+    const char *no = mp_cannot();
+    if (no){ snprintf(why, (size_t)n, "%s", no); return 0; }
+    const MpSpot *sp = mp_spot_here();
+    if (!sp || !race_lan(sp->race)){ snprintf(why, (size_t)n, "Drive into a race start's ring, then Host"); return 0; }
+    roam_plat_lobby_input(ROAM_LB_NEW, 0, 0, 0);
+    rlog("[roam] f=%ld phone: Host at this start\n", rh_frame());
+    return 1;
+}
+/* the phone's More, Go to: our car a few metres behind player name's (as fasttravel.cpp moves it: the rigid body's
+ * place, its velocity nothing), in free roam and in no lobby; 0 and why not */
+int roam_game_phone_goto(const char *name, char *why, int n){
+    const PeerView *v = 0;
+    for (int i = 0; i < g_npv; i++) if (!strcasecmp(g_pv[i].name, name)){ v = &g_pv[i]; break; }
+    uint32_t w = world(), car = w ? rd32(w + 0x1cu) : 0, mover = ok(car, 0x38) ? rd32(car + 0x34u) : 0;
+    uint32_t body = ok(mover, 0x24) ? rd32(mover + 0x20u) : 0;
+    if (!g_in_roam){ snprintf(why, (size_t)n, "Go to works in free roam"); return 0; }
+    if (g_mp.st != MP_IDLE){ snprintf(why, (size_t)n, "Leave your race lobby first"); return 0; }
+    if (!v || !v->have_pose || !v->roams){ snprintf(why, (size_t)n, "%s isn't in free roam in your world now", name); return 0; }
+    if (v->paused){ snprintf(why, (size_t)n, "%s is paused", name); return 0; }
+    if (!ok(body, 0x7c)){ snprintf(why, (size_t)n, "No car to move"); return 0; }
+    /* behind them: against their travel, or their nose (the pose's turn: x y z w) when they stand */
+    const float *p = v->pose.p, *q = v->pose.q, *u = v->pose.v;
+    float fx = u[0], fy = u[1], sp = rc_sqrtf(fx * fx + fy * fy);
+    if (sp < 2.f){ fx = 1.f - 2.f * (q[1] * q[1] + q[2] * q[2]); fy = 2.f * (q[0] * q[1] + q[3] * q[2]); sp = rc_sqrtf(fx * fx + fy * fy); }
+    if (sp < 0.01f){ fx = 1.f; fy = 0.f; sp = 1.f; }
+    MRF32(body + 0x20u) = p[0] - fx / sp * 9.f;
+    MRF32(body + 0x24u) = p[1] - fy / sp * 9.f;
+    MRF32(body + 0x28u) = p[2] + 1.f;
+    for (uint32_t k = 0; k < 3u; k++) MRF32(body + 0x70u + 4u * k) = 0.f;
+    rlog("[roam] f=%ld phone: Go to %s (%.0f m away)\n", rh_frame(), name, (double)v->dist);
+    return 1;
+}
+/* the lobby we host with room in it, for an invite to it (the page's lobby.ts hosted(): its kind and stage); 0 none */
+int roam_game_phone_hosted(char *kind, int n, int *stage){
+    if (g_mp.st != MP_HOST || !g_mp.l.id || g_mp.l.n >= g_mp.l.max) return 0;
+    uint32_t r = g_mp.l.race;
+    snprintf(kind, (size_t)n, "%s", r ? race_kind(r) : "race");
+    *stage = r && ok(r, 0x38) && MR8(r + 0x37u) >= 1u && MR8(r + 0x37u) <= 9u ? MR8(r + 0x37u) : 0;
+    return 1;
+}
+int roam_game_phone_rows(int page, PhoneRow *rows, int max){
+    if (!O.on || max <= 0) return 0;
+    int n = 0;
+    if (page == PHONE_FRIENDS){
+        /* the server's friends list (all of them, here or not), then crew-mates here who are not on it */
+        static char names[64][33];
+        int nn = roam_host_friend_names(names, 64);
+        uint8_t used[PV_MAX] = {0};
+        for (int j = 0; j < nn && n < max; j++){
+            const PeerView *v = 0;
+            for (int i = 0; i < g_npv; i++) if (!strcasecmp(g_pv[i].name, names[j])){ v = &g_pv[i]; used[i] = 1; break; }
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            snprintf(r->name, sizeof r->name, "%s", names[j]);
+            const MpLobby *l = v ? phone_lobby_of(v->id) : 0;
+            char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
+            if (!v) snprintf(r->text, sizeof r->text, "%s  -  not in free roam", names[j]);
+            else if (l) snprintf(r->text, sizeof r->text, "%s  -  %s lobby, %d/%d", v->name, k, l->n, l->max);
+            else if (v->roams) snprintf(r->text, sizeof r->text, "%s  -  %s, %.0f m", v->name, v->paused ? "paused" : "free roam", (double)v->dist);
+            else snprintf(r->text, sizeof r->text, "%s  -  in the menus", v->name);
+            r->dot = !v ? PHONE_DOT_RING : l ? PHONE_DOT_AMBER : v->roams ? PHONE_DOT_GREEN : PHONE_DOT_GREY;
+            r->open = !v || !v->roams;
+            phone_join(r, l);
+            /* their invite to their lobby (the server's, from wherever they are): Cross takes it */
+            uint32_t ih, il, ir;
+            if (!r->host && roam_host_invite_of(names[j], &ih, &il, &ir)){
+                r->host = ih; r->lobby = il; r->race = ir; r->dot = PHONE_DOT_AMBER;
+                size_t tl = strlen(r->text);
+                snprintf(r->text + tl, sizeof r->text - tl, "  -  invites you");
+            }
+        }
+        for (int i = 0; i < g_npv && n < max; i++){
+            const PeerView *v = &g_pv[i];
+            if (used[i] || !v->crew) continue;
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            snprintf(r->name, sizeof r->name, "%s", v->name);
+            const MpLobby *l = phone_lobby_of(v->id);
+            char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
+            if (l) snprintf(r->text, sizeof r->text, "%s  -  crew, %s lobby, %d/%d", v->name, k, l->n, l->max);
+            else snprintf(r->text, sizeof r->text, "%s  -  crew, %s", v->name, v->roams ? "free roam" : "in the menus");
+            r->dot = l ? PHONE_DOT_AMBER : v->roams ? PHONE_DOT_GREEN : PHONE_DOT_GREY;
+            r->open = !v->roams;
+            phone_join(r, l);
+        }
+    } else if (page == PHONE_NEARBY){
+        int order[PV_MAX], m = 0;
+        for (int i = 0; i < g_npv; i++) if (page == PHONE_NEARBY || g_pv[i].crew) order[m++] = i;
+        for (int a = 1; a < m; a++)                                      /* (nearest first) */
+            for (int b = a; b > 0 && g_pv[order[b]].dist < g_pv[order[b - 1]].dist; b--){ int t = order[b]; order[b] = order[b - 1]; order[b - 1] = t; }
+        for (int j = 0; j < m && n < max; j++){
+            const PeerView *v = &g_pv[order[j]];
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            snprintf(r->name, sizeof r->name, "%s", v->name);
+            const MpLobby *l = phone_lobby_of(v->id);
+            char k[24] = ""; if (l) phone_kind(l, k, sizeof k);
+            if (l) snprintf(r->text, sizeof r->text, "%s  -  %s lobby, %d/%d", v->name, k, l->n, l->max);
+            else if (v->roams && v->dist > 0.f) snprintf(r->text, sizeof r->text, "%s  -  %s, %.0f m", v->name, v->paused ? "paused" : "free roam", (double)v->dist);
+            else snprintf(r->text, sizeof r->text, "%s  -  %s", v->name, v->roams ? "free roam" : "in the menus");
+            r->dot = l ? PHONE_DOT_AMBER : v->roams ? PHONE_DOT_GREEN : PHONE_DOT_GREY;
+            r->open = !v->roams;
+            phone_join(r, l);
+        }
+    } else if (page == PHONE_RACES){
+        if (g_mp.st != MP_IDLE && g_mp.l.id && n < max){
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            char k[24]; phone_kind(&g_mp.l, k, sizeof k);
+            snprintf(r->text, sizeof r->text, "%s  -  %s, %d/%d (you're in it)", k,
+                     g_mp.l.host == g_s.conf.self_id ? "your lobby" : mp_name(g_mp.l.host), g_mp.l.n, g_mp.l.max);
+            r->dot = PHONE_DOT_AMBER;
+        }
+        for (int i = 0; i < g_mp.nseen && n < max; i++){
+            const MpLobby *l = &g_mp.seen[i];
+            if (!l->id || (g_mp.st != MP_IDLE && l->id == g_mp.l.id)) continue;
+            PhoneRow *r = &rows[n++]; memset(r, 0, sizeof *r);
+            char k[24]; phone_kind(l, k, sizeof k);
+            snprintf(r->text, sizeof r->text, "%s  -  %s's, %d/%d, %.0f m", k, mp_name(l->host), l->n, l->max, (double)mp_dist(l->x, l->y));
+            r->dot = l->n >= l->max ? PHONE_DOT_GREY : PHONE_DOT_GREEN;
+            if (l->n < l->max) phone_join(r, l);
+        }
+    }
+    return n;
+}
+#endif
+#if MPRACES
+/* phone_vita.c: free roam with others is on (the phone's pages of ours are added) */
+int roam_game_phone_on(void){ return O.on; }
+#endif
+/* plates_vita.c: our plate changed (the Car Shop's Stance page): the HELLOs carry it from the next tick on, as a name
+ * picked while the game runs (name_follow) */
+void roam_game_plate_changed(const char *plate){
+    if (!O.on || !g_net_ok) return;
+    roam_plat_lock();
+    snprintf(g_s.conf.plate, sizeof g_s.conf.plate, "%s", plate ? plate : "");
+    g_s.hub_hello_tx = INT64_MIN / 4;
+    for (int i = 0; i < RC_TABLE; i++) if (g_s.peer[i].state != RC_PS_FREE) g_s.peer[i].last_hello_tx = INT64_MIN / 4;
+    roam_plat_unlock();
+    rlog("[roam] f=%ld my plate: %s\n", rh_frame(), plate && plate[0] ? plate : "the game's own");
+}
+#if MPRACES
+/* src/ug2/careerxyz.cpp (the pause menu's Save, on the Vita: roam_game_in_lobby above is not in the Windows
+ * plugin's build): in a race lobby, its trip out of free roam could start at any moment */
+int roam_vita_in_lobby(void){ return g_mp.st != MP_IDLE; }
+#else
+int roam_vita_in_lobby(void){ return 0; }
 #endif

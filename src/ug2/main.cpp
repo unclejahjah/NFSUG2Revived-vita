@@ -31,7 +31,10 @@
 #include "textentry.h"
 #include "options_menu.h"
 #include "menu_entry.h"
+#include "careerxyz.h"
 #include "language.h"
+#include "overlay.h"
+#include "unlimiter.h"
 #include "game_folder.h"
 
 #include <lib/file.h>
@@ -87,7 +90,7 @@ static void bootMark(const char* path)
 }
 __attribute__((constructor(101))) static void bootProbeFirst()
 {
-    bootMark("ux0:data/NeedForSpeedUnderground2/probe_static.txt");
+    bootMark("ux0:data/NFSU2REVD/probe_static.txt");
 }
 #endif
 
@@ -243,10 +246,10 @@ int main(int argc, char** argv)
 {
 #ifdef __vita__
 #ifdef NFSU_BOOT_PROBE
-    bootMark("ux0:data/NeedForSpeedUnderground2/probe_main.txt");
+    bootMark("ux0:data/NFSU2REVD/probe_main.txt");
 #endif
     // A shader compile request (tools/shadercomp/vita_compile.py) runs instead of the game.
-    if (shadercomp::runIfRequested("ux0:data/NeedForSpeedUnderground2/shaders"))
+    if (shadercomp::runIfRequested((ug2::gameFolder() + "/shaders").c_str()))
         sceKernelExitProcess(0);
     // The highest clocks an app may set itself; never lower ones a clock plugin already set (500 MHz and the like).
     if (scePowerGetArmClockFrequency() < 444)
@@ -267,6 +270,11 @@ int main(int argc, char** argv)
     pf::crash::install();
 #endif
     pf::logInfo("NeedForSpeedUnderground2 %s starting: game folder %s, data folder %s", NFSU_VERSION, f.game.c_str(), f.data.c_str());
+#ifdef __vita__
+    if (ug2::isOldGameFolder(f.game))
+        pf::logError("game folder %s is the old name (shared with danos' NFSU2VITA app): rename it to ux0:data/%s "
+                     "with VitaShell, or copy it there to keep the other app working", f.game.c_str(), ug2::FolderName);
+#endif
 #ifdef __vita__
     pf::logInfo("clocks: arm %d MHz, bus %d MHz, gpu %d MHz, xbar %d MHz", scePowerGetArmClockFrequency(),
                 scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
@@ -289,6 +297,7 @@ int main(int argc, char** argv)
     pf::logSetInfo(pf::Config::getBool("log_info", true));
 #endif
     pf::logSetDeferred(NFSU_DEV_BOOL("log_async", true));
+    ug2::overlay::start(f.game);
 #ifdef __vita__
     pf::crashlog::install();
 #endif
@@ -334,6 +343,7 @@ int main(int argc, char** argv)
 
     win32::File::setDataDirectory((f.data + "/").c_str());
     win32::File::setCdDirectory((f.game + "/").c_str());
+    win32::File::setOverlay(ug2::overlay::hostFiles());
     win32::registry::load(join(f.data, "registry.txt").c_str());
     ug2::language::configure(f.game);
     win32::kernel32::setModulePath(GuestExePath);
@@ -346,6 +356,8 @@ int main(int argc, char** argv)
         std::vector<win32::Section>().swap(sections);
         std::vector<uint8_t>().swap(image);
         ug2::modrt::applyPatches(win32::g_guestBase);
+        ug2::unlimiter::configure(f.game, (new win32::MemMap(ug2::unlimiter::TableBytes))->getBlockStart(),
+                                  ug2::modrt::unlExtraCustomization);
         ug2::mixer::configure(app);
         ug2::cull::configure(app);
         ug2::mixstats::configure(app);
@@ -356,6 +368,7 @@ int main(int argc, char** argv)
         ug2::textentry::configure(app);
         ug2::options::configure(f.config.c_str(), f.game.c_str());
         ug2::menu::configure(app);
+        ug2::careerxyz::configure(app);     // the pause menu's Save (nfsu2.xyz)
         ug2::padbind::configure(app);
         ug2::hitch::configure(app);
         ug2::textures::configure(app);

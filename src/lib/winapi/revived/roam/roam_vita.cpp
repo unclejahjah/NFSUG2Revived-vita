@@ -8,6 +8,9 @@
 // link (revived_link.cpp) carries to the server's switch and its free-roam hub, so the Vita meets the players of
 // nfsu2.xyz. That needs network=revived.
 #include <freeroam.h>
+#include <game_folder.h>
+#include <careerxyz.h>
+#include <garage.h>
 #include <tripcover.h>
 #include <controlspack.h>
 #include <winapi/revived.h>
@@ -20,6 +23,7 @@ extern "C"
 {
 #include "horn.h"     // (C headers of nfsu2-web's, without their own extern "C")
 #include "carsfx.h"
+#include "phrases.h"  // (quick chat's library: the phrases' categories, the groups' names)
 }
 #include <lib/gamepad.h>
 #include <platform/time.h>
@@ -43,6 +47,7 @@ extern "C"
 #include <cstdio>
 #include <sys/stat.h>
 #include <cstdlib>
+#include "mp/cpu_regs.h"   // (the C files' CPU: gpsdistance_hud's registers)
 #include <cstring>
 #include <strings.h>
 #include <string>
@@ -71,6 +76,10 @@ void roam_vita_host_room_release(void);
 int roam_host_hud_line(char* tx, int n);
 int roam_host_chat_menu(const char** title, const char** keys, const char** texts, int max, char* hint, int hintSize);
 void roam_host_net_thread(void);
+void hiddenraces_frame(void);        // hiddenraces.c: Show hidden races (HiddenRaces)
+void travel_frame(void);            // travel_vita.c: the phone's Tracks (the race tracks' maps)
+void plates_frame(void);             // plates_vita.c: the plates' textures the cars want (its guest calls on this CPU)
+void gpsdistance_hud(struct CPU* c); // gpsdistance.c: GPS distance (GpsDistance)
 uint64_t roam_host_run_us(void);
 void revived_link_control_send(const char* json);   // revived_link.cpp
 uint32_t roam_win_call(uint32_t fn, uint32_t ecx, uint32_t edx, int n, const uint32_t* args);
@@ -80,9 +89,13 @@ bool revived_link_ensure();
 namespace
 {
 
-const char* const GameFolder = "ux0:data/NeedForSpeedUnderground2";
-const char* const IniPath = "ux0:data/NeedForSpeedUnderground2/scripts/NFSU2FreeRoam.ini";
-const char* const LogPath = "ux0:data/NeedForSpeedUnderground2/scripts/NFSU2FreeRoam.log";
+// The game folder the port chose (game_folder.h: ux0:data/NFSU2REVD, or an older folder not yet moved).
+const std::string GameFolderPath = ug2::gameFolder();
+const std::string IniPathText = GameFolderPath + "/scripts/NFSU2FreeRoam.ini";
+const std::string LogPathText = GameFolderPath + "/scripts/NFSU2FreeRoam.log";
+const char* const GameFolder = GameFolderPath.c_str();
+const char* const IniPath = IniPathText.c_str();
+const char* const LogPath = LogPathText.c_str();
 
 // The PC plugin's settings (win/roam_asi/roam_asi.c OPTS): the environment name roam_game.c asks for, the .ini key.
 const struct { const char *name, *key, *def; } Opts[] = {
@@ -111,36 +124,42 @@ const struct { const char *name, *key, *def; } Opts[] = {
     { "NFSU2_ROAM_FLAG",        "Flag",        ""  },
     // the flags before the names drawn on this screen (1) or not (0): ours and everyone else's
     { "NFSU2_ROAM_SHOW_FLAGS",  "ShowFlags",   "1" },
-    // quick chat (settings.ini quick_chat): on or off, and the phrases of its six slots by their numbers (phrases.h);
-    // the cfg's quick_chat_button says which buttons they are (controls::quickChatSlots)
     // multiplayer races from free roam (roam_game.c mp_*): lobbies at the race markers, joined with the race's button
-    // outruns between players (roam_game.c du_*): stay near another player and press Engage to challenge them
-    { "NFSU2_ROAM_DUELS",       "Outruns",     "1" },
+    // (outruns between players, roam_game.c du_*, are always on as on nfsu2.xyz: NFSU2_ROAM_DUELS unset is on)
     { "NFSU2_ROAM_MPRACES",     "Races",       "1" },
     // the game's own ring on the ground at each race spot with no marker of the game's (won, or not open in the
-    // career): the race type's ring, another while a lobby is open there
+    // career): always the race type's own ring, lobby or not
     { "NFSU2_ROAM_RACE_RINGS",  "RaceRings",   "1" },
-    // ...and the game's ring effect played at one with a lobby open (an effect group's name; empty: the race's own)
-    { "NFSU2_ROAM_RING_LOBBY",  "RingLobby",   "XEE_WORLD_CHALLENGE" },
     { "NFSU2_ROAM_SAY",         "QuickChat",   "1" },
+    // quick chat's sixteen phrases in four groups of four (nfsu2.xyz's settings.ini quick_chat_phrases and
+    // quick_chat_groups): the phrases' numbers (phrases.h) joined by commas, group by group, up, right, down, left;
+    // the groups' names (the library's categories: hi, reply, thanks, nice, drive, meet, race, react, help, quote)
+    { "NFSU2_ROAM_SAYS",        "QuickChatPhrases", "" },
+    { "NFSU2_ROAM_SAY_GROUPS",  "QuickChatGroups",  "" },
     // horns between players: yours (dual, single, truck, train, klaxon, cucaracha, clown, trombone, sputter; off: none,
     // the others' still heard), and the other players' engines, nitrous and hydraulics heard from their cars
     { "NFSU2_ROAM_HORN",        "Horn",        "dual" },
     { "NFSU2_ROAM_CARSFX",      "CarSounds",   "1" },
-    // the show-off (showoff.c: Select + L opens the hood, the trunk, the doors; friends' open on their cars too)
-    { "NFSU2_ROAM_SHOWOFF",     "ShowOff",     "1" },
-    // the lines nfsu2.xyz shows over the game (a player joined free roam, left, went into a race): the HUD's top line
-    { "NFSU2_ROAM_NOTICES",     "Messages",    "1" },
-    { "NFSU2_ROAM_SAY1",        "Say1",        "0"  },   // Hey!
-    { "NFSU2_ROAM_SAY2",        "Say2",        "2"  },   // Thanks!
-    { "NFSU2_ROAM_SAY3",        "Say3",        "12" },   // Race?
-    { "NFSU2_ROAM_SAY4",        "Say4",        "8"  },   // Follow me!
-    { "NFSU2_ROAM_SAY5",        "Say5",        "14" },   // gg
-    { "NFSU2_ROAM_SAY6",        "Say6",        "1"  },   // Nice car!
+    // (the show-off, the player messages, the garage's 10 slots and the drift angle meter are always on, as on
+    // nfsu2.xyz: Jah 2026-12-04 took their Vita Settings rows out)
+    // nfsu2.xyz's mods, free roam with others on or off: the career's hidden races on the map (hiddenraces.c), the
+    // distance to the GPS destination under its arrow (gpsdistance.c)
+    { "NFSU2_SHOW_HIDDEN_RACES", "HiddenRaces", "0" },
+    { "NFSU2_GPS_DISTANCE",     "GpsDistance", "0" },
+    // nfsu2.xyz's Race again (careerxyz.cpp): won races of the career's finished stages back on the map, a few at a
+    // time (RaceAgainCount, 1 to 8), their prize paid again
+    { "NFSU2_RACE_AGAIN",       "RaceAgain",   "0" },
+    { "NFSU2_RACE_AGAIN_COUNT", "RaceAgainCount", "3" },
+    // our license plate, up to 8 capitals and digits, sent to the other players in free roam (nfsu2.xyz's
+    // license_plate, roam_core.c's HELLO, core 17): "" the game's own
+    { "NFSU2_LICENSE_PLATE",    "Plate",       ""  },
+    // the Corolla's factory stickers (corolla_vita.c): 0 takes the GT-S stripe and TWIN CAM 16 off
+    { "NFSU2_COROLLA_STICKERS", "CorollaStickers", "1" },
 };
 const int OptCount = int(sizeof(Opts) / sizeof(Opts[0]));
 std::string s_values[OptCount];
 bool s_haveIni = false;
+bool s_roamLive = false;   // free roam with others started (freeroam::frame)
 
 void trim(std::string& s)
 {
@@ -255,6 +274,14 @@ bool optOn(const char* v)
 extern "C"
 {
 
+// Vita Settings changed a row read where it is used (options_menu.cpp applyLive): its .ini key's value now
+extern "C" void roam_host_opt_set(const char* key, const char* value)
+{
+    for (int i = 0; i < OptCount; ++i)
+        if (!strcmp(Opts[i].key, key))
+            s_values[i] = value ? value : "";
+}
+
 const char* roam_opt(const char* name)
 {
     for (int i = 0; i < OptCount; ++i)
@@ -271,25 +298,75 @@ static pthread_mutex_t s_qLock = PTHREAD_MUTEX_INITIALIZER;
 static char s_q[16384];
 static size_t s_qn;
 
+// NFSU2FreeRoam.log's lines wait here and a thread of their own writes them about once a second, so the game's thread
+// never waits on the memory card for this log. Before (to test38) the game's thread wrote them through a FILE: its
+// buffer went to the card every kilobyte or so, and each second's fflush too, from whichever thread logged; with a
+// line or two per frame (the stance's render info lines) that was a card write every few frames while the city
+// streamed from the same card. A full buffer drops lines (counted) rather than wait.
+static pthread_mutex_t s_fileLock = PTHREAD_MUTEX_INITIALIZER;
+static char s_fileBuf[64 * 1024];
+static size_t s_fileN;
+static unsigned s_fileDropped;
+static pf::Semaphore* s_fileSignal = nullptr;
+
+static int roam_log_writer(void*)
+{
+    static char out[sizeof(s_fileBuf)];
+    for (;;)
+    {
+        s_fileSignal->waitFor(1000);
+        pthread_mutex_lock(&s_fileLock);
+        const size_t n = s_fileN;
+        memcpy(out, s_fileBuf, n);
+        s_fileN = 0;
+        const unsigned dropped = s_fileDropped;
+        s_fileDropped = 0;
+        pthread_mutex_unlock(&s_fileLock);
+        if (!n && !dropped)
+            continue;
+        fwrite(out, 1, n, s_log);
+        if (dropped)
+            fprintf(s_log, "[roam] (%u lines not written here: this log's buffer was full)\n", dropped);
+        fflush(s_log);
+    }
+    return 0;
+}
+
 static void roam_write_line(const char* line)
 {
     // the game's thread and the network thread both log: one line at a time
     static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
-    static uint64_t s_flushed;
     pthread_mutex_lock(&s_lock);
     pf::logInfo("%s", line);
     if (!s_log && optOn(roam_opt("NFSU2_ROAM_LOG")))
+    {
         s_log = fopen(LogPath, "w");
+        if (s_log)
+        {
+            // below the game's thread (160), off its core
+            s_fileSignal = new pf::Semaphore("roam_log", 0);
+            pf::Thread* writer = new pf::Thread("roam_log", roam_log_writer, nullptr, 190, 16 * 1024,
+                                                pf::Thread::Cpu1 | pf::Thread::Cpu2);
+            writer->start();
+        }
+    }
     if (s_log)
     {
-        fprintf(s_log, "%s\n", line);
-        // (to the card at most once a second, not with every line: each flush waits on the card)
-        const uint64_t now = pf::ticksUs();
-        if (now - s_flushed >= 1000000)
+        const size_t n = strlen(line);
+        bool wake = false;
+        pthread_mutex_lock(&s_fileLock);
+        if (s_fileN + n + 1 <= sizeof(s_fileBuf))
         {
-            fflush(s_log);
-            s_flushed = now;
+            memcpy(s_fileBuf + s_fileN, line, n);
+            s_fileBuf[s_fileN + n] = '\n';
+            s_fileN += n + 1;
+            wake = s_fileN > sizeof(s_fileBuf) / 2;
         }
+        else
+            ++s_fileDropped;
+        pthread_mutex_unlock(&s_fileLock);
+        if (wake)
+            s_fileSignal->post();
     }
     pthread_mutex_unlock(&s_lock);
 }
@@ -453,14 +530,82 @@ static const char* inputName(win32::controls::Input input)
     }
 }
 
-static const char* const SayKeys[6] = { "NFSU2_ROAM_SAY1", "NFSU2_ROAM_SAY2", "NFSU2_ROAM_SAY3",
-                                        "NFSU2_ROAM_SAY4", "NFSU2_ROAM_SAY5", "NFSU2_ROAM_SAY6" };
+// Quick chat's layout (QuickChatPhrases, QuickChatGroups): sixteen phrase numbers, slot = group * 4 + place, and
+// the four groups' categories (ROAM_PHRASE_CAT_IDS); missing or not sixteen good numbers, nfsu2.xyz's default
+// (phrases.ts DEFAULT_PHRASES, DEFAULT_GROUPS): the first fifteen and the countdown, Hi, Reply, Drive, Race.
+static int s_layout[16];
+static int s_groups[4];
+static bool s_layoutRead = false;
+
+static int phraseCategory(const char* name)
+{
+    for (int c = 0; c < ROAM_PHRASE_CATS; ++c)
+        if (!strcasecmp(name, ROAM_PHRASE_CAT_IDS[c]) || !strcasecmp(name, ROAM_PHRASE_CAT_NAMES[c]))
+            return c;
+    return -1;
+}
+
+// a list joined by commas (or blanks) into its words
+static std::vector<std::string> listWords(const char* v)
+{
+    std::vector<std::string> out;
+    std::string cur;
+    for (const char* p = v ? v : ""; ; ++p)
+    {
+        if (!*p || *p == ',' || *p == ' ' || *p == '\t')
+        {
+            if (!cur.empty())
+                out.push_back(cur);
+            cur.clear();
+            if (!*p)
+                break;
+        }
+        else
+            cur += *p;
+    }
+    return out;
+}
+
+static void readLayout()
+{
+    if (s_layoutRead)
+        return;
+    s_layoutRead = true;
+    for (int i = 0; i < 16; ++i)
+        s_layout[i] = i < 15 ? i : 152;
+    static const int Groups[4] = { 0, 1, 4, 6 };   // hi, reply, drive, race
+    memcpy(s_groups, Groups, sizeof(Groups));
+    const std::vector<std::string> nums = listWords(roam_opt("NFSU2_ROAM_SAYS"));
+    bool good = nums.size() == 16;
+    for (size_t i = 0; good && i < nums.size(); ++i)
+    {
+        char* end = nullptr;
+        const long n = strtol(nums[i].c_str(), &end, 10);
+        good = end && !*end && n >= 0 && n < ROAM_PHRASE_N;
+    }
+    if (good)
+        for (int i = 0; i < 16; ++i)
+            s_layout[i] = atoi(nums[size_t(i)].c_str());
+    const std::vector<std::string> names = listWords(roam_opt("NFSU2_ROAM_SAY_GROUPS"));
+    bool named = names.size() == 4;
+    for (size_t i = 0; named && i < 4; ++i)
+        named = phraseCategory(names[i].c_str()) >= 0;
+    if (named)
+        for (int i = 0; i < 4; ++i)
+            s_groups[i] = phraseCategory(names[size_t(i)].c_str());
+    roam_log("[roam] quick chat: %s phrases, %s groups", good ? "own" : "default", named ? "own" : "default");
+}
 
 static int slotPhrase(int slot)
 {
-    const char* v = roam_opt(SayKeys[slot]);
-    const int phrase = v && *v ? atoi(v) : -1;
-    return phrase >= 0 && phrase < 255 ? phrase : -1;
+    readLayout();
+    return slot >= 0 && slot < 16 ? s_layout[slot] : -1;
+}
+
+static const char* groupName(int g)
+{
+    readLayout();
+    return g >= 0 && g < 4 ? ROAM_PHRASE_CAT_NAMES[s_groups[g]] : "";
 }
 
 // The line at the top of free roam's HUD (roam_game.c du_hud): quick chat's choices while its button is held (after
@@ -565,6 +710,7 @@ int roam_host_chat_menu(const char** title, const char** keys, const char** text
     if (!open)
     {
         s_pickFriend = false;
+        win32::controls::setQuickChatPicker(s_pickFriend);
         s_menuOpenSeen = 0;
         return 0;
     }
@@ -572,43 +718,99 @@ int roam_host_chat_menu(const char** title, const char** keys, const char** text
     {
         s_menuOpenSeen = open;
         s_pickFriend = false;
+        win32::controls::setQuickChatPicker(s_pickFriend);
         askFriendList(now);
     }
-    win32::controls::Input slots[7];
-    win32::controls::quickChatSlots(slots);
-    const int button = win32::controls::quickChatButton();
-    const char* close = button >= 0 ? bindToken(win32::controls::Input(button)) : "Select";
+    using namespace win32::controls;
+    const int button = quickChatButton();
+    const char* close = button >= 0 ? bindToken(Input(button)) : "Select";
+    static const char* const Modes[] = { "toggle", "hold" };
+    const bool holdMode = pf::Config::getChoice("quick_chat_mode", Modes, 2, 0) == 1;
     int n = 0;
+    if (button < 0)
+    {
+        // Select's chords: slots 1-6 (the first group and two of the second) and Add friend, as before
+        Input slots[7];
+        quickChatSlots(slots);
+        if (s_pickFriend)
+        {
+            *title = "MESSAGE WHO?";
+            for (int i = 0; i < 4 && i < int(s_pickNames.size()) && n < max; ++i, ++n)
+            {
+                keys[n] = bindToken(slots[i]);
+                texts[n] = s_pickNames[size_t(i)].c_str();
+            }
+        }
+        else
+        {
+            *title = "QUICK CHAT";
+            for (int i = 0; i < 7 && n < max; ++i)
+            {
+                const char* text = i == 6 ? "Add friend" : roam_game_phrase(slotPhrase(i));
+                if (!text)
+                    continue;
+                keys[n] = bindToken(slots[i]);
+                texts[n] = text;
+                ++n;
+            }
+        }
+        snprintf(hint, size_t(hintSize), "Let go of Select to close");
+        return n;
+    }
+    QuickChatKeys k;
+    quickChatKeys(&k);
+    const int group = quickChatGroup();
+    static char s_title[24];
     if (s_pickFriend)
     {
         *title = "MESSAGE WHO?";
-        for (int i = 0; i < 6 && i < int(s_pickNames.size()) && n < max; ++i)
+        for (int d = 0; d < 4 && d < int(s_pickNames.size()) && n < max; ++d, ++n)
         {
-            keys[n] = bindToken(slots[i]);
-            texts[n] = s_pickNames[size_t(i)].c_str();
+            keys[n] = bindToken(k.dir[d]);
+            texts[n] = s_pickNames[size_t(d)].c_str();
+        }
+    }
+    else if (group < 0)
+    {
+        // the four groups, then Add friend
+        *title = "QUICK CHAT";
+        for (int d = 0; d < 4 && n < max; ++d, ++n)
+        {
+            keys[n] = bindToken(k.dir[d]);
+            texts[n] = groupName(d);
+        }
+        if (n < max)
+        {
+            keys[n] = bindToken(k.addFriend);
+            texts[n] = "Add friend";
             ++n;
         }
-        snprintf(hint, size_t(hintSize), "%s Close", close);
+    }
+    else
+    {
+        // the group open: its four phrases on the same keys
+        const char* name = groupName(group);
+        size_t c = 0;
+        for (; name[c] && c + 1 < sizeof s_title; ++c)
+            s_title[c] = char(name[c] >= 'a' && name[c] <= 'z' ? name[c] - 32 : name[c]);
+        s_title[c] = 0;
+        *title = s_title;
+        for (int d = 0; d < 4 && n < max; ++d)
+        {
+            const char* text = roam_game_phrase(slotPhrase(group * 4 + d));
+            if (!text)
+                continue;
+            keys[n] = bindToken(k.dir[d]);
+            texts[n] = text;
+            ++n;
+        }
+        snprintf(hint, size_t(hintSize), "%s Back     %s Close", bindToken(k.back), close);
         return n;
     }
-    *title = "QUICK CHAT";
-    for (int i = 0; i < 7 && n < max; ++i)
-    {
-        const char* text = i == 6 ? "Add friend" : roam_game_phrase(slotPhrase(i));
-        if (!text)
-            continue;
-        keys[n] = bindToken(slots[i]);
-        texts[n] = text;
-        ++n;
-    }
-    static const char* const Modes[] = { "toggle", "hold" };
-    const bool holdMode = pf::Config::getChoice("quick_chat_mode", Modes, 2, 0) == 1;
-    if (button >= 0 && holdMode)
+    if (holdMode)
         snprintf(hint, size_t(hintSize), "Let go to close     $BIND_SELECT$ Message");
-    else if (button >= 0)
-        snprintf(hint, size_t(hintSize), "%s Close     $BIND_SELECT$ Message", close);
     else
-        snprintf(hint, size_t(hintSize), "Let go of Select to close");
+        snprintf(hint, size_t(hintSize), "%s Close     $BIND_SELECT$ Message", close);
     return n;
 }
 
@@ -641,6 +843,53 @@ void roam_host_said(const char* json)
     chatAdd(me == "1" ? "You" : jsonField(json, "name"), text, me == "1" ? 2 : 0);
 }
 
+// friends' messages kept for the phone's Inbox (phone_vita.c), oldest first, under s_chatLock
+struct Mail
+{
+    std::string from, body;
+    uint32_t id;
+    bool read;
+};
+static const size_t MailMax = 20;
+static std::vector<Mail> s_mail;
+static uint32_t s_mailId;
+
+// the phone's Inbox: message i (0 the newest): its sender, text, id and whether it was seen; 0 past the last
+extern "C" int roam_host_mail(int i, char* from, int fromSize, char* body, int bodySize, uint32_t* id, int* read)
+{
+    pthread_mutex_lock(&s_chatLock);
+    const bool ok = i >= 0 && size_t(i) < s_mail.size();
+    if (ok)
+    {
+        const Mail& m = s_mail[s_mail.size() - 1 - size_t(i)];
+        snprintf(from, size_t(fromSize), "%s", m.from.c_str());
+        snprintf(body, size_t(bodySize), "%s", m.body.c_str());
+        *id = m.id;
+        *read = m.read;
+    }
+    pthread_mutex_unlock(&s_chatLock);
+    return ok;
+}
+// ...all seen (the Inbox showed them), and one deleted (Square)
+extern "C" void roam_host_mail_seen(void)
+{
+    pthread_mutex_lock(&s_chatLock);
+    for (Mail& m : s_mail)
+        m.read = true;
+    pthread_mutex_unlock(&s_chatLock);
+}
+extern "C" void roam_host_mail_drop(uint32_t id)
+{
+    pthread_mutex_lock(&s_chatLock);
+    for (size_t i = 0; i < s_mail.size(); ++i)
+        if (s_mail[i].id == id)
+        {
+            s_mail.erase(s_mail.begin() + long(i));
+            break;
+        }
+    pthread_mutex_unlock(&s_chatLock);
+}
+
 // revived_link.cpp: a friend's typed message (one that waited comes with the list)
 void roam_host_friend_mail(const char* from, const char* body)
 {
@@ -650,6 +899,9 @@ void roam_host_friend_mail(const char* from, const char* body)
     pthread_mutex_lock(&s_chatLock);
     s_replyTo = from;
     s_replyAt = pf::ticksUs();
+    s_mail.push_back({ from, body, ++s_mailId, false });
+    while (s_mail.size() > MailMax)
+        s_mail.erase(s_mail.begin());
     pthread_mutex_unlock(&s_chatLock);
     roam_log("[roam] chat: a message from %s (%u characters)", from, unsigned(strlen(body)));
 }
@@ -684,6 +936,7 @@ static bool startMessage(const std::string& name)
     snprintf(title, sizeof title, "Message %s", name.c_str());
     win32::controls::closeQuickChat();
     s_pickFriend = false;
+    win32::controls::setQuickChatPicker(s_pickFriend);
     if (!win32::Gamepad::requestText(title, "", uint32_t(MessageMax), false))
     {
         chatAdd("", "The keyboard is busy: try again", 3);
@@ -714,8 +967,9 @@ static void chatText()
     }
     else
     {
-        s_pickNames.assign(friends.begin(), friends.begin() + long(std::min<size_t>(6, friends.size())));
+        s_pickNames.assign(friends.begin(), friends.begin() + long(std::min<size_t>(4, friends.size())));
         s_pickFriend = true;
+        win32::controls::setQuickChatPicker(s_pickFriend);
     }
 }
 
@@ -744,6 +998,96 @@ static void messageFrame()
     roam_log("[roam] chat: a message to %s (%u characters)", to.c_str(), unsigned(body.size()));
 }
 
+// phone_vita.c (the phone's Friends page): the friends list as the server last sent it (asked again at most every
+// 20 s), and a typed message to one of them (Square on their row)
+extern "C" int roam_host_friend_names(char (*out)[33], int max)
+{
+    askFriendList(pf::ticksUs());
+    pthread_mutex_lock(&s_chatLock);
+    int n = 0;
+    for (const std::string& f : s_friendNames)
+    {
+        if (n >= max)
+            break;
+        snprintf(out[n++], 33, "%s", f.c_str());
+    }
+    pthread_mutex_unlock(&s_chatLock);
+    return n;
+}
+
+extern "C" int roam_host_message_to(const char* name)
+{
+    return name && *name && startMessage(name) ? 1 : 0;
+}
+
+// The phone's Triangle on a player (phone_vita.c): an invite to the race lobby we host ({"t":"friend","op":"invite"},
+// as nfsu2.xyz's Friends menu sends it; the server's answer comes to roam_host_friend), and a friend's invite to theirs
+// ({"op":"invite"} with its lobby: roam_host_friend_invite), taken by Cross on their row of the phone's Friends.
+extern "C" int roam_game_phone_hosted(char* kind, int n, int* stage);
+static const uint64_t InviteUs = 60000000;   // an invite stays on their row this long (nfsu2.xyz: its line's time)
+struct Invite { std::string name; uint32_t host = 0, lobby = 0, race = 0; uint64_t until = 0; };
+static Invite s_invite;
+extern "C" int roam_host_invite(const char* name)
+{
+    if (!name || !*name)
+        return 0;
+    char kind[32];
+    int stage = 0;
+    if (!roam_game_phone_hosted(kind, sizeof kind, &stage))
+    {
+        chatAdd("", "Open a race lobby first, then invite", 3);
+        return 0;
+    }
+    const std::string msg = "{\"t\":\"friend\",\"op\":\"invite\",\"name\":" + jsonText(name) + ",\"kind\":" + jsonText(kind)
+                            + ",\"stage\":" + std::to_string(stage) + "}";
+    revived_link_control_send(msg.c_str());
+    roam_log("[roam] friends: inviting %s to our %s", name, kind);
+    return 1;
+}
+extern "C" void roam_host_friend_invite(const char* name, uint32_t host, uint32_t lobby, uint32_t race, const char* kind,
+                                        int n, int max)
+{
+    if (!name || !*name || !host || !lobby || !race)
+        return;
+    pthread_mutex_lock(&s_friendLock);
+    s_invite.name = name;
+    s_invite.host = host;
+    s_invite.lobby = lobby;
+    s_invite.race = race;
+    s_invite.until = nowUs() + InviteUs;
+    pthread_mutex_unlock(&s_friendLock);
+    char line[128];
+    snprintf(line, sizeof line, "%s invites you to their %s (%d/%d): phone, Friends, Cross on their name", name,
+             kind && *kind ? kind : "race", n, max);
+    chatAdd("", line, 3);
+    roam_log("[roam] friends: %s invites us to lobby %08x", name, unsigned(lobby));
+}
+// the phone's lines in the chat log (phone_vita.c: why Go to or Host could not), and how Remove and Block went
+// (revived_link.cpp's request thread)
+extern "C" void roam_host_chat_note(const char* text)
+{
+    if (text && *text)
+        chatAdd("", text, 3);
+}
+extern "C" void roam_host_friend_done(const char* text)
+{
+    roam_host_chat_note(text);
+    askFriendList(0);   // (the Friends page from the lists after it)
+}
+extern "C" int roam_host_invite_of(const char* name, uint32_t* host, uint32_t* lobby, uint32_t* race)
+{
+    pthread_mutex_lock(&s_friendLock);
+    const bool live = s_invite.until && nowUs() < s_invite.until && sameName(name, s_invite.name.c_str());
+    if (live)
+    {
+        *host = s_invite.host;
+        *lobby = s_invite.lobby;
+        *race = s_invite.race;
+    }
+    pthread_mutex_unlock(&s_friendLock);
+    return live ? 1 : 0;
+}
+
 // ---- notices: the page's lines over the game (a player joined free roam, left, went into a race; a lobby nearby)
 // nfsu2.xyz's page shows them in a log on the left; here each takes the HUD's top line for NoticeUs, one after the
 // other, when quick chat and the races and outruns have nothing to say there. They come from the link's thread.
@@ -758,7 +1102,7 @@ static uint64_t s_noticeSince = 0;   // when the line on screen now came up (0: 
 
 extern "C" void roam_host_notice(const char* text)
 {
-    if (!text || !*text || !optOn(roam_opt("NFSU2_ROAM_NOTICES")))
+    if (!text || !*text)
         return;
     char line[96];
     if (text[0] == '\x1e')
@@ -869,7 +1213,7 @@ extern "C" int roam_host_profile_file(const char* profile, const char* file, cha
 int roam_host_showoff_presses(void)
 {
     const int n = win32::controls::takeShowoffPresses();
-    return optOn(roam_opt("NFSU2_ROAM_SHOWOFF")) ? n : 0;
+    return n;
 }
 
 // drift.c: the drift button's presses since the last frame, taken in the world only (G_FLOW 6: elsewhere the button
@@ -926,17 +1270,21 @@ int roam_host_say_pick(void)
     const int slot = win32::Gamepad::takeSayChord();
     if (s_pickFriend)
     {
-        if (slot >= 0 && slot < int(s_pickNames.size()))
-            startMessage(s_pickNames[size_t(slot)]);
+        // a name of "Message who?": on a direction (QuickChatPickName + d), or Select's chords' slots 1-4
+        const int pick = slot >= win32::controls::QuickChatPickName ? slot - win32::controls::QuickChatPickName
+                         : slot < 4 ? slot : -1;
+        if (pick >= 0 && pick < int(s_pickNames.size()))
+            startMessage(s_pickNames[size_t(pick)]);
         s_pickFriend = slot < 0 && win32::controls::quickChatHeldSince();
+        win32::controls::setQuickChatPicker(s_pickFriend);
         return -1;
     }
-    if (slot == 6)
+    if (slot == win32::controls::QuickChatAddFriend)
     {
         friendAdd();
         return -1;
     }
-    if (slot < 0 || slot > 5)
+    if (slot < 0 || slot >= win32::controls::QuickChatSlots)
         return -1;
     return slotPhrase(slot);
 }
@@ -1005,6 +1353,26 @@ void roam_host_friend(const char* op, const char* name, const char* st, const ch
             snprintf(line, sizeof line, "Message to %s not sent: %s", name, why);
         else
             snprintf(line, sizeof line, "%s is away: they get your message later", name);
+        chatAdd("", line, 3);
+    }
+    if (!strcmp(op, "invite") && *done)
+    {
+        // our invite's answer (friends.rs "invite"), worded as nfsu2.xyz's
+        char line[112];
+        if (!strcmp(done, "sent"))
+            snprintf(line, sizeof line, "Invite sent to %s", name);
+        else if (!strcmp(done, "away"))
+            snprintf(line, sizeof line, "%s isn't in free roam in your world now", name);
+        else if (!strcmp(done, "nolobby"))
+            snprintf(line, sizeof line, "Open a race lobby first, then invite");
+        else if (!strcmp(done, "full"))
+            snprintf(line, sizeof line, "Your race lobby is full");
+        else if (!strcmp(done, "claim"))
+            snprintf(line, sizeof line, "Claim your name (passphrase) to invite friends");
+        else if (!strcmp(done, "rate"))
+            snprintf(line, sizeof line, "Too many invites at once: try again in a moment");
+        else
+            snprintf(line, sizeof line, "%s can't be invited now", name);
         chatAdd("", line, 3);
     }
     if (!strcmp(op, "asks"))
@@ -1376,6 +1744,29 @@ namespace ug2 { namespace freeroam
 void frame(win32::WinApplication* app, x86::CPU& cpu)
 {
     static int s_state = 0;   // 0 not looked yet, 1 on, -1 off
+    // nfsu2.xyz's mods that need no free roam with others: the .ini read once, then theirs every frame
+    static bool s_modsIni = false;
+    if (!s_modsIni)
+    {
+        s_modsIni = true;
+        if (!s_haveIni)
+            loadIni();
+    }
+    if (!nfsu2_guest_base)
+        nfsu2_guest_base = win32::g_guestBase;
+    hiddenraces_frame();
+    careerxyz::frame();
+    garage::frame();
+    {
+        win32::WinApplication* const app0 = s_app;
+        x86::CPU* const cpu0 = s_cpu;
+        s_app = app;
+        s_cpu = &cpu;
+        plates_frame();
+        travel_frame();
+        s_app = app0;
+        s_cpu = cpu0;
+    }
     if (s_state < 0)
         return;
     if (!s_state)
@@ -1407,6 +1798,7 @@ void frame(win32::WinApplication* app, x86::CPU& cpu)
         if (optOn(roam_opt("NFSU2_ROAM_LABELS")))
             rc::st8(0x008500C9, 1);
         s_state = 1;
+        s_roamLive = true;
         roam_log("[roam] free roam with others (NFSU2FreeRoam, as the PC plugin), settings %s, through the Revived "
                  "server", IniPath);
         (void)GameFolder;
@@ -1474,7 +1866,28 @@ GuestScope::~GuestScope()
 
 void hud(win32::WinApplication* app, x86::CPU& cpu)
 {
-    if (!nfsu2_guest_base || s_cpu)   // (free roam not started, or inside its own frame)
+    if (s_cpu)   // (inside free roam's own frame)
+        return;
+    // GPS distance (gpsdistance.c), free roam with others on or off: the HUD step's registers (esi its Player), its
+    // scratch 256 bytes below the stack and its guest calls 1 KB below that, so they never run over it
+    if (!nfsu2_guest_base)
+        nfsu2_guest_base = win32::g_guestBase;
+    if (optOn(roam_opt("NFSU2_GPS_DISTANCE")))
+    {
+        ::CPU regs = {};
+        regs.esi = cpu.esi;
+        regs.esp = cpu.esp;
+        regs.edx = cpu.edx;
+        const x86::reg32 esp = cpu.esp;
+        cpu.esp = (esp - 0x500) & ~15u;
+        s_app = app;
+        s_cpu = &cpu;
+        gpsdistance_hud(&regs);
+        s_app = nullptr;
+        s_cpu = nullptr;
+        cpu.esp = esp;
+    }
+    if (!s_roamLive)   // (free roam with others not started)
         return;
     static int s_labels = -1;
     if (s_labels < 0)

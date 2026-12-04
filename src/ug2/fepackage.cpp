@@ -189,6 +189,14 @@ bool unpack(const uint8_t* data, size_t size, std::vector<uint8_t>* out)
     return false;
 }
 
+bool archiveChunks(const uint8_t* data, size_t size, std::vector<uint8_t>* out)
+{
+    if (unpack(data, size, out))
+        return true;
+    out->assign(data, data + size);
+    return size >= 8;
+}
+
 std::vector<uint8_t> packageChunk(const std::string& name, const std::vector<uint8_t>& package)
 {
     std::vector<uint8_t> out;

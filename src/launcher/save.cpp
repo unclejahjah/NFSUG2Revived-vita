@@ -33,13 +33,13 @@ void save(const cfgui::Configurator& ui, const std::string& configPath, pf::cfgf
         rewritten.insert(view.file);
         remove(view.file.c_str());
         std::vector<mods::ini::Line> lines;
-        const mods::Source* src = nullptr;
+        const mods::Mod* src = nullptr;
         for (int k = 0; k < ui.modCount(); ++k)
         {
             const cfgui::ModView& feature = ui.modView(k);
             if (feature.file != view.file || feature.id < 0)
                 continue;
-            const mods::Mod& mod = mods::get(mods::Id(feature.id));
+            const mods::Feature& mod = mods::get(mods::Id(feature.id));
             src = &mods::source(mod.source);
             lines.push_back({ mods::def(mod).section, mods::def(mod).key, ui.modValue(k), mod.comment });
         }

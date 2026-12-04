@@ -651,6 +651,7 @@ void Device::Impl::run()
         if (frame)
         {
             render::optimizeFrame(*frame);
+            render::trails(*frame);
             render::smoke(*frame);
         }
         if (limited && frame)
@@ -663,7 +664,7 @@ void Device::Impl::run()
             for (uint32_t i = 0; i < frame->drawCount; ++i)
             {
                 const render::DrawCall& d = frame->draws[i];
-                triangles += d.state.primitive == render::PrimitiveTriangles ? d.count / 3 : d.count > 2 ? d.count - 2 : 0;
+                triangles += render::primitiveCount(d.state.primitive, d.count);
             }
         }
         planCheck.pending = check;
@@ -975,17 +976,17 @@ void Device::Impl::planCheckSecond(uint32_t frameIndex, uint32_t plannedScenes, 
         }
         if (own.pixels && !colour.pixels && !c.different)
         {
-            if (FILE* f = fopen("ux0:data/NeedForSpeedUnderground2/plancheck_target_recorded.raw", "wb"))
+            if (FILE* f = fopen("ux0:data/NFSU2REVD/plancheck_target_recorded.raw", "wb"))
             {
                 fwrite(t.recorded.data(), 1, t.recorded.size(), f);
                 fclose(f);
             }
-            if (FILE* f = fopen("ux0:data/NeedForSpeedUnderground2/plancheck_target_planned.raw", "wb"))
+            if (FILE* f = fopen("ux0:data/NFSU2REVD/plancheck_target_planned.raw", "wb"))
             {
                 fwrite(t.texture->data, 1, t.texture->bytes, f);
                 fclose(f);
             }
-            if (FILE* f = fopen("ux0:data/NeedForSpeedUnderground2/plancheck_target_before.raw", "wb"))
+            if (FILE* f = fopen("ux0:data/NFSU2REVD/plancheck_target_before.raw", "wb"))
             {
                 fwrite(t.before.data(), 1, t.before.size(), f);
                 fclose(f);
@@ -1008,12 +1009,12 @@ void Device::Impl::planCheckSecond(uint32_t frameIndex, uint32_t plannedScenes, 
             detail, unsigned(alpha), unsigned(c.different), unsigned(c.checks));
     if (different && c.different == 1)
     {
-        if (FILE* f = fopen("ux0:data/NeedForSpeedUnderground2/plancheck_recorded.raw", "wb"))
+        if (FILE* f = fopen("ux0:data/NFSU2REVD/plancheck_recorded.raw", "wb"))
         {
             fwrite(c.display.data(), 4, c.display.size(), f);
             fclose(f);
         }
-        if (FILE* f = fopen("ux0:data/NeedForSpeedUnderground2/plancheck_planned.raw", "wb"))
+        if (FILE* f = fopen("ux0:data/NFSU2REVD/plancheck_planned.raw", "wb"))
         {
             fwrite(display, 4, DisplayStride * DisplayHeight, f);
             fclose(f);

@@ -18,6 +18,7 @@ param.sfo
 /visibility/
 /binaries/
 /vita-data/
+/vita-runs/
 *.exe
 *.dll
 *.EXE

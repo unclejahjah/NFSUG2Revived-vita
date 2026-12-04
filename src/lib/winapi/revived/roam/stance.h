@@ -23,8 +23,8 @@ typedef struct {
 int  stance_on(void);                                 /* settings.ini stance */
 int  stance_ok(const StanceV *v);                     /* every value in its range */
 const StanceV *stance_mine(int p);                    /* player p's car's, 0: none of its own */
-int  stance_wire_mine(int16_t v[5]);                 /* roam_game.c: RC_EXT_STANCE */
-void stance_wire_car(int k, uint32_t car, int has, const int16_t v[5]);
+int  stance_wire_mine(int16_t v[7]);                 /* roam_game.c: RC_EXT_STANCE (v[5], v[6]: the ride heights front and rear, mm) */
+void stance_wire_car(int k, uint32_t car, int has, const int16_t v[7]);
 void stance_forget(void);
 void stance_reload(void);                             /* the .ini changed: read again at the next car drawn */
 void stance_fe_preview(int on);                       /* the front end's car drawn with its stance */

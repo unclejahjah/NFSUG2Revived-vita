@@ -13,6 +13,7 @@
 #include "shots.h"
 #endif
 #include "save.h"
+#include <overlay.h>
 #include <platform/cfgfile.h>
 #include <platform/log.h>
 #include <psp2/appmgr.h>
@@ -214,8 +215,10 @@ int main()
     struct stat info;
     if (stat(Game, &info) != 0)
         fail(screen, std::string(Game) + " is missing.");
+    overlay::repairAll(ug2::gameFolder());
     if (enabled)
     {
+        overlay::start(ug2::gameFolder());
         std::string registryText;
         if (pf::cfgfile::readText((ug2::gameFolder() + "/registry.txt").c_str(), &registryText) != pf::cfgfile::FileState::Readable)
             registryText.clear();
