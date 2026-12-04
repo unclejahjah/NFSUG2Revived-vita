@@ -10402,6 +10402,8 @@ static int heavy_take(void){
     g_heavy++;
     return 1;
 }
+/* showoff.c: a car's heavy steps this frame (its part animations' load waits for a frame without them) */
+int roam_frame_heavy(void){ return g_heavy; }
 /* "nearest" for the slots, as the server's hub weighs its links (nfsu2-roam
  * RoamOptions soon_ms, look_ms, view_m): the nearest of the distances SOON_S
  * and LOOK_S on, both cars at their speeds, and from our view point, VIEW_M

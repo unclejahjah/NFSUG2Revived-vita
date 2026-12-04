@@ -222,6 +222,9 @@ static int mem_ok(CPU *c){
     for (uint32_t i = 0; i < sz; i += 4) MR32(S.mem + i) = 0;
     return 1;
 }
+#ifdef SHOWOFF_VITA
+int roam_frame_heavy(void);   /* roam_game.c */
+#endif
 /* a car type's animations in (1), or on the way (0, loading them; -1: they can't be had) */
 static int bank_ready(CPU *c, uint32_t ti){
     uint32_t type = guest_ok(ti, 0xd4) ? MR32(ti + 0xd0u) : 0;
@@ -248,6 +251,11 @@ static int bank_ready(CPU *c, uint32_t ti){
         k->file = 0; k->st = 0;
     }
     if (k->tries >= 3) return -1;
+#ifdef SHOWOFF_VITA
+    /* not in a frame a car's load already took (test38: a car's loader step and this load in one frame, 114 ms; the
+     * load's call waits ~50 ms on the card): the next frame without one */
+    if (roam_frame_heavy()) return 0;
+#endif
     snprintf(path, sizeof path, "CARS\\%s\\PARTS_ANIMATIONS.BIN", nm);
     for (int i = 0; i < 64; i++) MR8(k->name + (uint32_t)i) = (uint8_t)path[i < (int)sizeof path ? i : 63];
     MR8(k->name + 63u) = 0;
