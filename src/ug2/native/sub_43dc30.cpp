@@ -4,10 +4,14 @@
 // (MODPACKS/TUNNEL: the Open Construction Tunnel, nfsu2.xyz's, whose PC plugin keeps races on the original map) needs
 // the region read again when the game goes between free roam (track 4000) and a race, so then the compare says
 // "another region": the full load, a Loading screen, and the file gate below picks the city's map for it.
+// The phone's Tracks (travel_vita.c) wants the same for a trip between two spots of one race track's map, whose
+// short way would leave the car where it is.
 #include <native/common.h>
 #include <lib/file.h>
 #include <platform/log.h>
 #include <cstring>
+
+extern "C" int travel_full(int last);
 
 namespace ug2
 {
@@ -53,6 +57,11 @@ void sub_43dc30(win32::WinApplication* app, x86::CPU& cpu)
     const x86::reg32 track = ret == FirstReturn ? cpu.edi : rc::ld32(RaceParameters);
     sub_43dc30_guest(app, cpu);
     (void)s_gate;
+    if (step && !cpu.terminate && travel_full(ret == SecondReturn ? 1 : 0))
+    {
+        cpu.eax = 1;
+        return;
+    }
     if (!step || cpu.terminate || cpu.eax != 0 || s_loaded < 0 || !win32::File::hasSplice(CityMap))
         return;
     const int want = track == FreeRoamTrack ? 1 : 0;

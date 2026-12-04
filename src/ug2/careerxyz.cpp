@@ -28,6 +28,7 @@ extern "C"
 int career_fe_active(const char* name);       // mp/mp_vita.c
 int mprace_car_ok(void);                      // mp/mprace.c: the career has a car of its own
 int roam_vita_in_lobby(void);                 // roam_game.c
+int travel_city(float p[3], uint16_t* h);    // travel_vita.c: on a race track's map, the city's place the car left
 }
 
 namespace ug2
@@ -183,9 +184,21 @@ void replayAction(win32::WinApplication* app, x86::CPU& cpu)
         {
             const reg32 car = playerCar(), k = Career;
             s_save.keepWas = rc::ld8(k + SpotSet);
-            for (reg32 i = 0; i < 3; ++i)
-                rc::store<float>(k + Spot + 4 * i, rc::ldf32(car + CarPlace + 4 * i));
-            rc::store<uint16_t>(k + SpotHeading, rc::ld16(car + CarHeading));
+            float city[3];
+            uint16_t cityHeading = 0;
+            if (travel_city(city, &cityHeading))
+            {
+                // on a race track's map (the phone's Tracks): the city's place the car left; a save loads in the city
+                for (reg32 i = 0; i < 3; ++i)
+                    rc::store<float>(k + Spot + 4 * i, city[i]);
+                rc::store<uint16_t>(k + SpotHeading, cityHeading);
+            }
+            else
+            {
+                for (reg32 i = 0; i < 3; ++i)
+                    rc::store<float>(k + Spot + 4 * i, rc::ldf32(car + CarPlace + 4 * i));
+                rc::store<uint16_t>(k + SpotHeading, rc::ld16(car + CarHeading));
+            }
             rc::st8(k + SpotSet, 1);
             const reg32 mgr = rc::ld32(McManager), lib = committed(mgr, 0x60) ? rc::ld32(mgr + 0x5C) : 0;
             if (rc::ld8(Autosave) && lib)

@@ -30,6 +30,7 @@ RETURN_ADDRESS_SITES = [
     0x6005db,   # Player::Update's HUD step (0x600590) calling the HUD update 0x4EC5A0: free roam's names over the cars
     0x600595,   # ... and its call of the HUD parts' bits 0x600090: the Bank and the top-left box only when they say something
     0x581891, 0x58194a,   # the race flow step's (0x581820) region compares (strcmp 0x43DC30): the tunnel's map for free roam only
+    0x602eea,   # the World Map key's (Player input 0x602BD0) "is there a map?" (0x500B60): none on a race track's map
 ]
 
 # Guest functions replaced by hand-written native code (native::sub_<address>, src/ug2/native.cpp).
@@ -210,6 +211,10 @@ NATIVE_OVERRIDES = [
     # the Open Construction Tunnel's map in free roam only (src/ug2/native/sub_43dc30.cpp): strcmp, from the race flow
     # step's region compares
     0x43dc30,
+    # nfsu2.xyz's Tracks, free roam on the race tracks' maps (nfsu2-web travel.c, src/lib/winapi/revived/roam/travel_vita.c):
+    # free roam's setup (src/ug2/native/sub_540780.cpp), the career's "is there a map?" (sub_500b60.cpp) and the outrun
+    # challengers' "an outrun due?" (sub_41ace0.cpp)
+    0x540780, 0x500b60, 0x41ace0,
 ]
 
 # Calls emitted inline with generate.py --inline-ftol2 (codegen/control.py INLINE): address -> helper.

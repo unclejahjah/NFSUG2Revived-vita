@@ -75,14 +75,14 @@ void roam_host_mail_drop(uint32_t id);
 #define SCR_FIRST_ROW   0x78u         /* the first row shown */
 #define SCR_CATS        0xfcu
 #define SCR_CUR_CAT     0x120u
-#define KIND0           6             /* our pages' kinds: 6 Friends, 7 Nearby, 8 Races */
+#define KIND0           6             /* our pages' kinds: 6 Friends, 7 Nearby, 8 Races, 9 Tracks */
 #define KIND_INBOX      1             /* the game's Inbox: friends' messages after its own */
 #define ROWS            32
 #define MSG_SZ          20u
 
-static const char *const TITLE[PHONE_PAGES] = { "Friends", "Nearby", "Races" };
+static const char *const TITLE[PHONE_PAGES] = { "Friends", "Nearby", "Races", "Tracks" };
 static const char *const EMPTY[PHONE_PAGES] = { "No friends yet: nose to nose in free roam, then Add friend", "Nobody else in free roam right now",
-                                                "No race lobbies open right now" };
+                                                "No race lobbies open right now", "" };
 static const uint8_t DOT_RGB[4][3] = { { 90, 210, 70 }, { 235, 160, 40 }, { 150, 150, 150 }, { 170, 170, 170 } };
 #define DOT_SIZE        0.6f          /* the dot across, of the icon's height */
 static uint32_t g_blk;                 /* ours in the game's memory: ROWS entries, ROWS messages, a text, a colour */
@@ -141,9 +141,13 @@ void phone_screen_before(void){
 }
 /* ...after: our pages first, before the game's */
 void phone_screen_made(uint32_t scr){
-    if (!roam_game_phone_on() || !guest_ok(scr, 0x1b7u)) return;
+    /* Friends, Nearby and Races with free roam with others on; Tracks in a career's free roam (travel_vita.c) */
+    int on[PHONE_PAGES], any = 0;
+    for (int p = 0; p < PHONE_PAGES; p++) any |= on[p] = p == PHONE_TRACKS ? travel_page_on() : roam_game_phone_on();
+    if (!any || !guest_ok(scr, 0x1b7u)) return;
     uint32_t sc = scr + SCR_CATS, sen = sc + 0x10u, its[PHONE_PAGES] = { 0 };
     for (int p = 0; p < PHONE_PAGES; p++){
+        if (!on[p]) continue;
         its[p] = item((uint32_t)(KIND0 + p), TITLE[p]);
         if (its[p]) call(FN_LIST_ADD, sc, 1, its[p], 0, 0, 0);
     }
@@ -169,7 +173,7 @@ void phone_screen_made(uint32_t scr){
         call(FN_REBUILD, scr, 0, 0, 0, 0, 0);
         if (g_rebuilds == was) phone_rebuilt(scr);                       /* (the call went past our native) */
     }
-    roam_log("[phone] the Cingular screen: Friends, Nearby and Races first (on %s)", g_open >= 0 ? TITLE[g_open - KIND0] : "the game's");
+    roam_log("[phone] the Cingular screen: our pages first (on %s)", g_open >= 0 ? TITLE[g_open - KIND0] : "the game's");
 }
 /* 0x4B2040, after: on our pages each row's status dot in place of its envelope */
 void phone_dots(uint32_t scr){
@@ -274,7 +278,7 @@ void phone_rebuilt(uint32_t scr){
     g_page = p;
     if (g_more >= 0 && g_more_page == p){ g_n = 0; more_rows(scr); return; }
     g_more = -1;
-    g_n = roam_game_phone_rows(p, g_rows, ROWS);
+    g_n = p == PHONE_TRACKS ? travel_rows(g_rows, ROWS) : roam_game_phone_rows(p, g_rows, ROWS);
     int shown = g_n ? g_n : 1;
     for (int i = 0; i < shown; i++){
         const PhoneRow *r = g_n ? &g_rows[i] : 0;
@@ -355,6 +359,14 @@ int phone_message(uint32_t scr, uint32_t msg, int *back){
     int square = msg == MSG_SQUARE, triangle = msg == MSG_TRIANGLE;
     if (!square && !triangle && !MSG_ACCEPT(msg)) return 0;
     int i = row_at(scr);
+    if (p == PHONE_TRACKS){
+        /* Cross on Tracks: a trip to that map (row 0 the city), once the phone is shut */
+        if (!MSG_ACCEPT(msg) || i < 0 || i >= g_n) return 1;
+        char why[96] = "";
+        if (travel_phone(i, why, sizeof why)) *back = 1;
+        else note(why);
+        return 1;
+    }
     if (p == PHONE_RACES && triangle){
         /* Triangle on Races: a lobby of our own at the race start we are at (the panel shows it) */
         char why[96] = "";
@@ -402,6 +414,11 @@ int phone_prompts(const char **token, const char **word, float *x, int max){
     }
     if (g_more >= 0){
         token[0] = "JOY_EVENT_FENG_SELECT"; word[0] = "Select"; x[0] = -70.f;
+        token[1] = "JOY_EVENT_FENG_CANCEL"; word[1] = "Back";   x[1] = 70.f;
+        return 2;
+    }
+    if (g_page == PHONE_TRACKS){
+        token[0] = "JOY_EVENT_FENG_SELECT"; word[0] = "Travel"; x[0] = -70.f;
         token[1] = "JOY_EVENT_FENG_CANCEL"; word[1] = "Back";   x[1] = 70.f;
         return 2;
     }

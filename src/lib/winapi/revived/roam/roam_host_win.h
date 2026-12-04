@@ -139,8 +139,9 @@ int  nowing_wire_mine(void);
 /* the game's "No Profile" in English only (the port also knows the other
  * languages' names from the game's text, language.c) */
 #define rh_no_profile(name) (!strcasecmp((name), "No Profile"))
-/* no trips to the race tracks' maps here (travel.c): always the city */
-#define rh_travel_room() 0u
+/* the race tracks' maps (travel_vita.c, the phone's Tracks): the spot's room key, 0 the city */
+uint32_t travel_room(void);
+#define rh_travel_room() travel_room()
 #ifdef ROAM_VITA_DRIFT
 /* the Vita port: drift.c (the drift button, drift_button in the cfg), and so drift battles */
 int  drift_kept_tuning(uint8_t *out);

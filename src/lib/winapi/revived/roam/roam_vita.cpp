@@ -76,6 +76,7 @@ int roam_host_hud_line(char* tx, int n);
 int roam_host_chat_menu(const char** title, const char** keys, const char** texts, int max, char* hint, int hintSize);
 void roam_host_net_thread(void);
 void hiddenraces_frame(void);        // hiddenraces.c: Show hidden races (HiddenRaces)
+void travel_frame(void);            // travel_vita.c: the phone's Tracks (the race tracks' maps)
 void plates_frame(void);             // plates_vita.c: the plates' textures the cars want (its guest calls on this CPU)
 void gpsdistance_hud(struct CPU* c); // gpsdistance.c: GPS distance (GpsDistance)
 uint64_t roam_host_run_us(void);
@@ -1703,6 +1704,7 @@ void frame(win32::WinApplication* app, x86::CPU& cpu)
         s_app = app;
         s_cpu = &cpu;
         plates_frame();
+        travel_frame();
         s_app = app0;
         s_cpu = cpu0;
     }
