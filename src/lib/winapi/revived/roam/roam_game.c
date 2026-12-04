@@ -10249,10 +10249,10 @@ static void loader_watch(CPU *c, int64_t host){
 /* this thread's time on a CPU, us (the Vita: its run clock; 0 where the host has none): a slow frame's part that
  * ran for much less than it took waited (the card, a lock, another thread) */
 __attribute__((weak)) uint64_t roam_host_run_us(void){ return 0; }
-static struct { const char *what; uint64_t ns, run_us; } g_ph[16]; static int g_phn; static uint64_t g_ph_t, g_ph_run, g_ph_run0;
+static struct { const char *what; uint64_t ns, run_us; } g_ph[20]; static int g_phn; static uint64_t g_ph_t, g_ph_run, g_ph_run0;
 static void ph_mark(const char *what){
     uint64_t t = rh_ns(), r = roam_host_run_us();
-    if (g_phn < 16){ g_ph[g_phn].what = what; g_ph[g_phn].ns = t - g_ph_t; g_ph[g_phn].run_us = r - g_ph_run; g_phn++; }
+    if (g_phn < 20){ g_ph[g_phn].what = what; g_ph[g_phn].ns = t - g_ph_t; g_ph[g_phn].run_us = r - g_ph_run; g_phn++; }
     g_ph_t = t; g_ph_run = r;
 }
 /* each part's time over the stats' window (periodic_log: the parts' means, the most first), for the steady cost */
@@ -11530,6 +11530,7 @@ void roam_game_frame(CPU *c){
 #if MPRACES
     if (g_mp_on){ mp_frame(c, host, in_roam, world_runs, mpfrom, mpin, nmpin); mp_panel(host, in_roam); }
 #endif
+    ph_mark("races");   /* (test39's 100-310 ms "sounds" frames at lobby races' starts and ends were these) */
     g_engage = in_roam && world_runs && engage_ours();
     sounds_update(have_ls ? &ls : 0, world_runs);
     ph_mark("sounds");
