@@ -60,6 +60,9 @@ public:
     // True when [address, address + size) lies inside the guest address space.
     static bool isGuestRange(x86::reg32 address, x86::reg32 size);
     static void setReclaim(Reclaim reclaim);
+    // Called only after reclaim and every placement (the runtime area too) found no room: frees memory that is
+    // costly to give up (the heap's kept track streamer block).
+    static void setLastResort(Reclaim lastResort);
     // Up to 4 reports.
     static void addReport(Report report);
     // Logs the request, free ranges, kinds, a usage map and the added reports.
@@ -101,6 +104,7 @@ private:
     static x86::reg32           s_runtimeStart; // first block of the runtime area
     static bool                 s_split;
     static Reclaim              s_reclaim;
+    static Reclaim              s_lastResort;
     static Mutex*               s_lock;
     static x86::reg32           s_liveCount;
 };

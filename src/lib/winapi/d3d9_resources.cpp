@@ -165,16 +165,13 @@ struct KeptLevels
         pf::perf::uploadCache(bytes, count);
     }
 
-    // Kept texture levels first, then the heap's kept track streamer block (lib/heap.cpp).
+    // Kept texture levels. The heap's kept track streamer block is MemMap's last resort (lib/heap.cpp), after the
+    // runtime area was searched too.
     static bool reclaim()
     {
         KeptLevels& k = get();
-        {
-            pf::LwLockGuard guard(k.mutex);
-            if (k.oldest)
-                return dropAll(k);
-        }
-        return heap::letGoKept();
+        pf::LwLockGuard guard(k.mutex);
+        return k.oldest ? dropAll(k) : false;
     }
 
     // mutex held.

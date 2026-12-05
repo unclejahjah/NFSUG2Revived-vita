@@ -136,6 +136,10 @@ private:
     mutable x86::reg32 m_size = 0;
 
     bool reopenAt(off_t position);
+    // lseek to position; a failed one of a read-only file opens it again there (reopenAt), with retries.
+    bool seekTo(off_t position);
+    static const int ReopenTries = 4;               // a failed read or seek: opened again up to this many times
+    static const unsigned ReopenWaitUs = 2000;      // before each, this times the attempt number
     // A game file a mod pack changes (MODPACKS/<mod>/..., VINYLPACKS/...): its reads are the pack's.
     void attachSplice(const char* guestPath);
     x86::reg32 readSplice(void* buffer, x86::reg32 max, x86::reg32* totalRead);
