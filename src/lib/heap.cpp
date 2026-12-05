@@ -66,6 +66,7 @@ struct State
         }
         freeLists.resize(classSizes.size());
         MemMap::addReport(&report);
+        MemMap::setLastResort(&letGoKept);
     }
 
     static void report();
@@ -172,13 +173,7 @@ x86::reg32 allocate(x86::reg32 size, bool zero)
         else
         {
             MemMap* block = MemMap::tryCreate(rounded, MemMap::Low, pf::perf::AllocHeapLarge);
-            if (!block && s.kept && !s.keptLent)
-            {
-                pf::logInfo("memory: no room for %u KB: the kept %u KB block let go", rounded / 1024,
-                            s.kept->getBlockSize() / 1024);
-                delete s.kept;
-                s.kept = nullptr;
-            }
+            // No room: MemMap lets the kept block go as its last resort (letGoKept) and logs that.
             if (!block)
                 block = new MemMap(rounded, MemMap::Low, pf::perf::AllocHeapLarge);
             address = block->getBlockStart();
@@ -271,7 +266,7 @@ bool letGoKept()
         kept = s.kept;
         s.kept = nullptr;
     }
-    pf::logInfo("memory: the kept %u KB block let go", kept->getBlockSize() / 1024);
+    pf::logInfo("memory: no room anywhere else: the kept %u KB block let go", kept->getBlockSize() / 1024);
     delete kept;
     return true;
 }

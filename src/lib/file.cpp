@@ -1061,7 +1061,8 @@ x86::reg32 File::seek(x86::reg32 mode, x86::sreg32 offset)
     }
     if (m_seekPending)
     {
-        lseek(m_file, m_position, SEEK_SET);
+        if (!seekTo(m_position))
+            return x86::reg32(-1);
         m_seekPending = false;
     }
     int seekMode = 0;
@@ -1097,10 +1098,8 @@ x86::reg32 File::read(void* buffer, x86::reg32 max, x86::reg32* totalRead)
         return readSplice(buffer, max, totalRead);
     if (m_seekPending)
     {
-        if (lseek(m_file, m_position, SEEK_SET) != m_position)
+        if (!seekTo(m_position))
         {
-            m_error = errno;
-            pf::logError("file %s: seek to %ld failed (errno %d)", m_filename.c_str(), long(m_position), m_error);
             *totalRead = 0;
             return 0;
         }
@@ -1112,7 +1111,7 @@ x86::reg32 File::read(void* buffer, x86::reg32 max, x86::reg32* totalRead)
     // busy) fails at once; the file is then opened again at the same position and the read done once more.
     char* bytes = static_cast<char*>(buffer);
     x86::reg32 got = 0;
-    int retries = 2;
+    int retries = ReopenTries;
     bool failed = false;
     while (got < max)
     {
@@ -1128,6 +1127,8 @@ x86::reg32 File::read(void* buffer, x86::reg32 max, x86::reg32* totalRead)
         if (code == EINTR)
             continue;
         m_error = code;
+        if (m_readOnly && retries > 0)
+            usleep(useconds_t(ReopenWaitUs * (ReopenTries + 1 - retries)));
         const bool reopened = m_readOnly && retries > 0 && reopenAt(m_position + off_t(got));
         pf::logError("file %s: read of %u bytes at %ld failed (errno %d)%s", m_filename.c_str(), unsigned(max - got),
                      long(m_position + off_t(got)), code, reopened ? ", opened again" : "");
@@ -1143,6 +1144,28 @@ x86::reg32 File::read(void* buffer, x86::reg32 max, x86::reg32* totalRead)
     if (m_readFilter && offset >= 0 && got)
         m_readFilter(x86::reg32(offset), static_cast<x86::reg8*>(buffer), got);
     return !failed;
+}
+
+// A seek of a file opened for reading. The memory card sometimes fails one with errno 19 (ENODEV) while it is
+// busy; a read of what the failed seek left would hand the game wrong bytes (test42: a texture built from them, a
+// data abort). Like a failed read, the file is opened again at the position, a few times with a growing wait.
+bool File::seekTo(off_t position)
+{
+    if (lseek(m_file, position, SEEK_SET) == position)
+        return true;
+    m_error = errno;
+    for (int attempt = 1; m_readOnly && attempt <= ReopenTries; ++attempt)
+    {
+        usleep(useconds_t(ReopenWaitUs * attempt));
+        if (reopenAt(position))
+        {
+            pf::logError("file %s: seek to %ld failed (errno %d), opened again", m_filename.c_str(), long(position),
+                         m_error);
+            return true;
+        }
+    }
+    pf::logError("file %s: seek to %ld failed (errno %d)", m_filename.c_str(), long(position), m_error);
+    return false;
 }
 
 bool File::reopenAt(off_t position)

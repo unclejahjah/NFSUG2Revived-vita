@@ -51,6 +51,7 @@ x86::reg32 MemMap::s_highFree = 0;
 x86::reg32 MemMap::s_runtimeStart = 0;
 bool MemMap::s_split = true;
 MemMap::Reclaim MemMap::s_reclaim = nullptr;
+MemMap::Reclaim MemMap::s_lastResort = nullptr;
 Mutex*     MemMap::s_lock = nullptr;
 x86::reg32 MemMap::s_liveCount = 0;
 
@@ -300,9 +301,16 @@ bool MemMap::place(x86::reg32 size, Placement placement)
         s_lock->unlock();
         if (s_reclaim && s_reclaim())
             continue;
-        if (!large || anywhere)
-            return false;
-        anywhere = true;
+        if (large && !anywhere)
+        {
+            anywhere = true;
+            continue;
+        }
+        // Last: the kept track streamer block. Given up for a smaller request, that request takes part of its range
+        // and the next track load's pool (60 MB) no longer fits anywhere (test42 crashes, 2026-12-05).
+        if (s_lastResort && s_lastResort())
+            continue;
+        return false;
     }
     memset(s_blocks + m_block, 1, m_blockCount);
     markBlocks(m_block, m_blockCount, false);
@@ -337,6 +345,11 @@ MemMap::~MemMap()
 void MemMap::setReclaim(Reclaim reclaim)
 {
     s_reclaim = reclaim;
+}
+
+void MemMap::setLastResort(Reclaim lastResort)
+{
+    s_lastResort = lastResort;
 }
 
 static MemMap::Report s_reports[4];
